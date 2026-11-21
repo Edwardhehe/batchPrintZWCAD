@@ -137,9 +137,19 @@
                 <ComboBox x:Name="_savePathModeCombo" Width="210" IsEditable="False"
                           VerticalContentAlignment="Center" Margin="0,0,8,0"
                           SelectionChanged="SavePathMode_SelectionChanged" />
+                <!-- [二开-保存路径] 第七轮：复选框改为按钮。点击即打开资源管理器选择「指定文件夹」目录 -->
+                <Button x:Name="_modifyCustomDirectoryButton" Content="修改指定文件夹" VerticalAlignment="Center"
+                        Padding="8,2" Margin="0,0,8,0"
+                        Click="ModifyCustomDirectory_Click"
+                        ToolTip="点击后打开资源管理器选择「指定文件夹」的目录；不改则直接沿用上次选中的文件夹（为空时自动用「源文件路径/PDF」）。" />
                 <CheckBox x:Name="_mergePdfCheckBox" Content="合并 PDF" VerticalAlignment="Center"
                           Margin="12,0,12,0"
                           ToolTip="勾选后合并临时单页；可在批量打印设置中启用文件名书签或按纸张大小分别合并。" />
+                <!-- [二开-B] 新增：主面板"按信息1分文件夹"开关（勾选后单张 PDF 落入信息1子文件夹） -->
+                <CheckBox x:Name="_groupByInfo1FolderCheckBox" Content="按信息1分文件夹" VerticalAlignment="Center"
+                          Margin="4,0,12,0"
+                          Checked="GroupByInfo1Folder_Changed" Unchecked="GroupByInfo1Folder_Changed"
+                          ToolTip="勾选后，每张单张 PDF 保存到以该图纸图框“信息1”命名的子文件夹；保存路径写 $(信息1) 也可达到同样效果。" />
                 <CheckBox x:Name="_leaveMarginCheckBox" Content="周边留白" VerticalAlignment="Center"
                           Margin="12,0,12,0" Checked="LeaveMargin_CheckedChanged" Unchecked="LeaveMargin_CheckedChanged"
                           ToolTip="勾选后按设定距离留白。PDF/DWF/PNG/JPG 均支持：正数=扩大纸张（比例不变）；负数=缩小比例。" />

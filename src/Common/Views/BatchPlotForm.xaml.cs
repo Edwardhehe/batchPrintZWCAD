@@ -87,6 +87,8 @@ public sealed partial class BatchPlotForm : Window
 
         // 首次使用默认为关闭；之后恢复用户上一次操作，避免每次重复勾选。
         _mergePdfCheckBox.IsChecked = _settings.MergePdf;
+        // [二开-B] 恢复"按信息1分文件夹"勾选状态
+        _groupByInfo1FolderCheckBox.IsChecked = _settings.GroupPdfByInfo1Folder;
         _plotSignatureCheckBox.IsChecked = _settings.PlotSignatureEnabled;
         _plotStampCheckBox.IsChecked = _settings.PlotStampEnabled;
         _plotQrCodeCheckBox.IsChecked = _settings.PlotQrCodeEnabled;
@@ -130,6 +132,34 @@ public sealed partial class BatchPlotForm : Window
         _outputFormatCombo.Items.Add("DWG");
         _outputFormatCombo.SelectedIndex = 0;
         RefreshSavePathModeOptions(preserveSelection: false);
+
+        // [二开-保存路径] 恢复上次的保存路径模式：按 SavePathMode 恢复下拉框选中项与路径。
+        // 默认（未设置过）SavePathMode==2，即"指定文件夹"，RefreshSavePathModeOptions 已默认选中索引 2。
+        if (_settings.SavePathMode == 2)
+        {
+            _savePathModeCombo.SelectedIndex = 2;
+            _outputDirectoryIsCustom = true;
+            if (!string.IsNullOrWhiteSpace(_settings.CustomOutputDirectoryPath))
+            {
+                _outputDirectory.Text = _settings.CustomOutputDirectoryPath;
+            }
+            else
+            {
+                // [二开-保存路径] 第六轮："指定文件夹"为空时兜底用"源文件路径/PDF"路径。
+                _outputDirectory.Text = AppendAutomaticSubfolder(GetSelectedCadDirectory());
+            }
+        }
+        else if (_settings.SavePathMode == 0)
+        {
+            _savePathModeCombo.SelectedIndex = 0;
+            _outputDirectoryIsCustom = false;
+        }
+        else
+        {
+            // 源文件路径/输出格式（PDF），保持 RefreshSavePathModeOptions 已选中的索引 1。
+            _savePathModeCombo.SelectedIndex = 1;
+            _outputDirectoryIsCustom = false;
+        }
 
         try
         {
@@ -1584,6 +1614,27 @@ public sealed partial class BatchPlotForm : Window
         }
     }
 
+    /// <summary>
+    /// [二开-保存路径] 第七轮：按钮「修改指定文件夹」点击事件（原为复选框勾选事件）。
+    /// 点击即表示"要修改"：打开资源管理器选目录；选定后写回路径。
+    /// </summary>
+    private void ModifyCustomDirectory_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady)
+        {
+            return;
+        }
+
+        // 先置为"指定文件夹"模式，保证选目录后按自定义目录输出。
+        if (_savePathModeCombo.SelectedIndex != 2)
+        {
+            _savePathModeCombo.SelectedIndex = 2;
+            ApplySelectedSavePathMode();
+        }
+
+        ChooseOutputDirectory();
+    }
+
     private string GetSelectedCadDirectory()
     {
         var selectedFile = _selectedDwgFiles.FirstOrDefault(File.Exists);
@@ -1918,6 +1969,9 @@ public sealed partial class BatchPlotForm : Window
         _settings.MergePdf = updated.MergePdf;
         _settings.UseFileNameAsPdfBookmark = updated.UseFileNameAsPdfBookmark;
         _settings.MergePdfByPaperSize = updated.MergePdfByPaperSize;
+        // [二开-修复] 同步"合并时同时保留单个PDF"字段：原版漏同步，导致勾选后不保留单张PDF、
+        // 且批打窗口 _settings 仍是默认 false，关闭时回写覆盖用户在设置窗的勾选。
+        _settings.KeepIndividualPdfsWhenMerging = updated.KeepIndividualPdfsWhenMerging;
         _settings.OpenOutputDirectoryAfterBatchPrint = updated.OpenOutputDirectoryAfterBatchPrint;
         _settings.OpenMergedPdfAfterMerge = updated.OpenMergedPdfAfterMerge;
         _settings.GeneratePrintLog = updated.GeneratePrintLog;
@@ -1952,6 +2006,13 @@ public sealed partial class BatchPlotForm : Window
         _settings.PlotSignatureEnabled = updated.PlotSignatureEnabled;
         _settings.PlotStampEnabled = updated.PlotStampEnabled;
         _settings.PlotQrCodeEnabled = updated.PlotQrCodeEnabled;
+        // [二开-功能1/B] 修复：同步二开新增字段，否则设置窗修改后批打窗口仍用旧值导致功能不生效。
+        _settings.DirectoryDrawingNumberPrefixEnabled = updated.DirectoryDrawingNumberPrefixEnabled;
+        _settings.DirectoryDrawingNumberPrefix = updated.DirectoryDrawingNumberPrefix;
+        _settings.GroupPdfByInfo1Folder = updated.GroupPdfByInfo1Folder;
+        _settings.MergePdfByInfo1 = updated.MergePdfByInfo1;
+        // [二开-B] 同步主面板"按信息1分文件夹"勾选状态
+        _groupByInfo1FolderCheckBox.IsChecked = updated.GroupPdfByInfo1Folder;
         _mergePdfCheckBox.IsChecked = updated.MergePdf;
         SyncPlotStampCheckBoxes();
     }
@@ -2080,9 +2141,11 @@ public sealed partial class BatchPlotForm : Window
 
     private void RefreshSavePathModeOptions(bool preserveSelection)
     {
+        // [二开-保存路径] 新增第三项"指定文件夹"，保留原两项；preserveSelection 时优先保持原选中项。
+        // [二开-保存路径] 第六轮：默认选中项改为索引 2（"指定文件夹"），对应需求"默认【指定文件夹】"。
         var selectedIndex = preserveSelection && _savePathModeCombo.SelectedIndex >= 0
-            ? Math.Min(_savePathModeCombo.SelectedIndex, 1)
-            : 0;
+            ? Math.Min(_savePathModeCombo.SelectedIndex, 2)
+            : 2;
         var format = SelectedOutputFormat;
         var formatPathText = string.IsNullOrWhiteSpace(format)
             ? "源文件路径/输出格式"
@@ -2091,13 +2154,35 @@ public sealed partial class BatchPlotForm : Window
         _savePathModeCombo.Items.Clear();
         _savePathModeCombo.Items.Add("源文件路径");
         _savePathModeCombo.Items.Add(formatPathText);
+        // [二开-保存路径] 新增：按用户设置的路径（选中后输出到 _outputDirectory 文本框填写的固定路径）
+        _savePathModeCombo.Items.Add("指定文件夹");
         _savePathModeCombo.SelectedIndex = selectedIndex;
     }
 
     private void ApplySelectedSavePathMode()
     {
-        _outputDirectoryIsCustom = false;
-        UpdateAutomaticOutputDirectory();
+        // [二开-保存路径] 第三项"指定文件夹"：切到自定义目录模式，用 _outputDirectory 文本框内容作为固定路径。
+        if (_savePathModeCombo.SelectedIndex == 2)
+        {
+            _outputDirectoryIsCustom = true;
+            // [二开-保存路径] 第六轮修复：切到「指定文件夹」时，恢复上次保存的路径，
+            // 而不是沿用从「源文件路径/格式」残留的自动路径（否则切换选项路径不变）。
+            if (!string.IsNullOrWhiteSpace(_settings.CustomOutputDirectoryPath))
+            {
+                _outputDirectory.Text = _settings.CustomOutputDirectoryPath;
+            }
+            else if (string.IsNullOrWhiteSpace(_outputDirectory.Text))
+            {
+                // [二开-保存路径] 第六轮："指定文件夹"尚未填写时，兜底用"源文件路径/PDF"路径。
+                _outputDirectory.Text = AppendAutomaticSubfolder(GetSelectedCadDirectory());
+            }
+        }
+        else
+        {
+            _outputDirectoryIsCustom = false;
+            UpdateAutomaticOutputDirectory();
+        }
+
         SaveCurrentSettings();
         SortAndRefreshOutputPaths();
         AppendLog("INFO", "保存路径切换为 " + _savePathModeCombo.SelectedItem);
@@ -2118,18 +2203,25 @@ public sealed partial class BatchPlotForm : Window
 
     private string GetOutputDirectory(PlotJob job)
     {
+        string directory;
         if (_outputDirectoryIsCustom)
         {
-            return _outputDirectory.Text.Trim();
+            directory = _outputDirectory.Text.Trim();
+        }
+        else
+        {
+            var sourceFile = !string.IsNullOrWhiteSpace(job.SourceFile) && File.Exists(job.SourceFile)
+                ? job.SourceFile
+                : _currentDocument.Database.Filename;
+            var sourceDirectory = string.IsNullOrWhiteSpace(sourceFile)
+                ? GetSelectedCadDirectory()
+                : Path.GetDirectoryName(sourceFile) ?? GetSelectedCadDirectory();
+            directory = AppendAutomaticSubfolder(sourceDirectory);
         }
 
-        var sourceFile = !string.IsNullOrWhiteSpace(job.SourceFile) && File.Exists(job.SourceFile)
-            ? job.SourceFile
-            : _currentDocument.Database.Filename;
-        var sourceDirectory = string.IsNullOrWhiteSpace(sourceFile)
-            ? GetSelectedCadDirectory()
-            : Path.GetDirectoryName(sourceFile) ?? GetSelectedCadDirectory();
-        return AppendAutomaticSubfolder(sourceDirectory);
+        // [二开-B] 修改：解析 $(信息1) 等参数化目录，并可按开关自动追加"信息1"子文件夹。
+        // 原路径无占位符且开关关闭时，返回值与原版完全一致。
+        return Info1PathHelper.ApplyInfo1Routing(directory, job, _settings.GroupPdfByInfo1Folder);
     }
 
     private string GetOutputLocationDescription()
@@ -2315,12 +2407,16 @@ public sealed partial class BatchPlotForm : Window
                             _settings.LongPaperSnapToleranceMm),
                         job.PaperWidthMm,
                         job.PaperHeightMm)).ToList();
-                    var mergePlans = PdfDocumentService.PlanMerges(
-                        mergeInputs,
-                        _mergedOutputPath,
-                        _settings.MergePdfByPaperSize,
-                        // 合并 PDF 始终避开已有文件（已存在则加 _1、_2…），不再覆盖上一次的合并结果。
-                        avoidExistingFiles: true);
+                    // [二开-B] 修改：开启"按信息1分组合并"时，相同信息1的图纸合并为一个 PDF，
+                    // 输出到各自的信息1文件夹；未开启时完全走原版合并计划。
+                    IReadOnlyList<PdfMergePlan> mergePlans = _settings.MergePdfByInfo1
+                        ? Info1PathHelper.BuildInfo1MergePlans(selected, mergeInputs, GetOutputDirectory, _settings)
+                        : PdfDocumentService.PlanMerges(
+                            mergeInputs,
+                            _mergedOutputPath,
+                            _settings.MergePdfByPaperSize,
+                            // 合并 PDF 始终避开已有文件（已存在则加 _1、_2…），不再覆盖上一次的合并结果。
+                            avoidExistingFiles: true);
                     foreach (var mergePlan in mergePlans)
                     {
                         PdfDocumentService.Merge(
@@ -2690,6 +2786,22 @@ public sealed partial class BatchPlotForm : Window
         _statusLabel.Text = $"共 {_jobs.Count} 张，已勾选 {selected} 张。{outputHint} 图框库: {TitleBlockLibraryStore.DefaultPath}";
     }
 
+    // ===== [二开-B] 新增开始：主面板"按信息1分文件夹"开关事件 =====
+    private void GroupByInfo1Folder_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_groupByInfo1FolderCheckBox == null)
+        {
+            return;
+        }
+
+        var enabled = _groupByInfo1FolderCheckBox.IsChecked == true;
+        _settings.GroupPdfByInfo1Folder = enabled;
+        // 分文件夹开关变化会影响每张图的输出目录，刷新清单里的输出路径预览。
+        SaveCurrentSettings();
+        SortAndRefreshOutputPaths();
+    }
+    // ===== [二开-B] 新增结束 =====
+
     /// <summary>记住上次的输出选项（非关键保存：失败只记日志，不打断操作或关闭窗口）。</summary>
     private void SaveCurrentSettings(bool onlyIfChanged = false)
     {
@@ -2702,6 +2814,21 @@ public sealed partial class BatchPlotForm : Window
         var plotSignature = _plotSignatureCheckBox.IsChecked == true;
         var plotStamp = _plotStampCheckBox.IsChecked == true;
         var plotQr = _plotQrCodeCheckBox.IsChecked == true;
+        // [二开-B] 持久化"按信息1分文件夹"勾选状态
+        var groupByInfo1Folder = _groupByInfo1FolderCheckBox.IsChecked == true;
+        // [二开-保存路径] 持久化"保存路径"模式及路径，下次打开默认沿用
+        var useCustomDir = _outputDirectoryIsCustom;
+        // [二开-保存路径] 第六轮修复：非「指定文件夹」模式时，保留上次的 CustomOutputDirectoryPath，
+        // 不要清空——否则用户切到「源文件路径」再切回「指定文件夹」时，之前设置的路径会丢失。
+        var customDir = useCustomDir ? (_outputDirectory.Text ?? "").Trim() : _settings.CustomOutputDirectoryPath;
+        // [二开-保存路径] 第五轮：SavePathMode 记录当前下拉框索引（0=源文件路径 / 1=源文件路径/格式 / 2=指定文件夹），
+        // 作为"输出路径"参数持久化；默认 1 对应"源文件路径/PDF"。
+        var savePathMode = _savePathModeCombo.SelectedIndex switch
+        {
+            0 => 0,
+            2 => 2,
+            _ => 1
+        };
         var changed = !string.Equals(_settings.LastPlotDevice, device, StringComparison.Ordinal)
             || !string.Equals(_settings.LastStyleSheet, styleSheet, StringComparison.Ordinal)
             || _settings.MergePdf != mergePdf
@@ -2709,7 +2836,11 @@ public sealed partial class BatchPlotForm : Window
             || !_settings.PaperMarginMm.Equals(marginMm)
             || _settings.PlotSignatureEnabled != plotSignature
             || _settings.PlotStampEnabled != plotStamp
-            || _settings.PlotQrCodeEnabled != plotQr;
+            || _settings.PlotQrCodeEnabled != plotQr
+            || _settings.GroupPdfByInfo1Folder != groupByInfo1Folder
+            || _settings.SavePathMode != savePathMode
+            || _settings.UseCustomOutputDirectory != useCustomDir
+            || !string.Equals(_settings.CustomOutputDirectoryPath, customDir, StringComparison.Ordinal);
         _settings.LastPlotDevice = device;
         _settings.LastStyleSheet = styleSheet;
         _settings.MergePdf = mergePdf;
@@ -2718,6 +2849,10 @@ public sealed partial class BatchPlotForm : Window
         _settings.PlotSignatureEnabled = plotSignature;
         _settings.PlotStampEnabled = plotStamp;
         _settings.PlotQrCodeEnabled = plotQr;
+        _settings.GroupPdfByInfo1Folder = groupByInfo1Folder;
+        _settings.SavePathMode = savePathMode;
+        _settings.UseCustomOutputDirectory = useCustomDir;
+        _settings.CustomOutputDirectoryPath = customDir;
         if (onlyIfChanged && !changed)
         {
             return;
