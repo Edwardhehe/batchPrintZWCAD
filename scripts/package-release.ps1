@@ -1,6 +1,7 @@
 ﻿param(
-    [string]$Version = "1.15.11",
+    [string]$Version = "1.15.12",
     [string]$ZwcadOutput,
+    [string]$Zwcad2024Output,
     [string]$LegacyAcadOutput,
     [string]$CoreAcadOutput
 )
@@ -114,6 +115,7 @@ function Add-ReleasePackage {
 
 try {
     $zwcadOutput = Resolve-BuildOutput -Candidate $ZwcadOutput -DefaultRelativePath 'bin'
+    $zwcad2024Output = Resolve-BuildOutput -Candidate $Zwcad2024Output -DefaultRelativePath 'bin-zwcad2024'
     $legacyAcadOutput = Resolve-BuildOutput -Candidate $LegacyAcadOutput -DefaultRelativePath 'bin-acad'
     $coreAcadOutput = Resolve-BuildOutput -Candidate $CoreAcadOutput -DefaultRelativePath 'bin-acad2025-2027'
 
@@ -123,6 +125,13 @@ try {
         -BuildOutput $zwcadOutput `
         -MainDll 'BatchPlotter.dll' `
         -InstallerSource (Join-Path $root 'installer')
+
+    Add-ReleasePackage `
+        -FolderName 'ZWCAD2024' `
+        -ArchiveName "LA批打印-ZWCAD2024-v$Version.zip" `
+        -BuildOutput $zwcad2024Output `
+        -MainDll 'BatchPlotter2024.dll' `
+        -InstallerSource (Join-Path $root 'installer_zwcad2024')
 
     # AutoCAD 2015-2024 共用同一个 net48 DLL，只生成一个完整兼容包。
     Add-ReleasePackage `

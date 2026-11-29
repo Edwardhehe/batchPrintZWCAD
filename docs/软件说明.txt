@@ -1,8 +1,9 @@
-批量打印插件 v1.15.8
+批量打印插件 v1.15.12
 
 支持的平台和版本范围：
 
-  ZWCAD\                  — ZWCAD Enterprise x64，加载 BatchPlotter.dll
+  ZWCAD\                  — ZWCAD 2025 及更新版本 x64，加载 BatchPlotter.dll
+  ZWCAD2024\              — ZWCAD 2024 x64，加载 BatchPlotter2024.dll
   AutoCAD2015-2024\       — AutoCAD 2015-2024 x64，共用 AcadBatchPlot.dll
   AutoCAD2025-2027\       — AutoCAD 2025-2027 x64，共用 AcadBatchPlot.Core.dll
 

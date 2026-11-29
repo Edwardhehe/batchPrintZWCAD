@@ -1,6 +1,6 @@
 # LA批量打印
 
-一个面向 ZWCAD 和 AutoCAD 的 .NET 批量打印插件。插件可以学习图框块，识别图名、图号、图幅和比例，支持跨文件批量扫描，并输出 PDF、PNG、JPG、DWF 或按图框拆分 DWG。当前版本：v1.15.11。
+一个面向 ZWCAD 和 AutoCAD 的 .NET 批量打印插件。插件可以学习图框块，识别图名、图号、图幅和比例，支持跨文件批量扫描，并输出 PDF、PNG、JPG、DWF 或按图框拆分 DWG。当前版本：v1.15.12。
 
 ## 使用教程
 
@@ -12,7 +12,7 @@
 
 | CAD 平台 | 适用版本 | 加载 DLL |
 | --- | --- | --- |
-| 中望 CAD | ZWCAD Enterprise x64 | `BatchPlotter.dll` |
+| 中望 CAD | ZWCAD 2025 及更新版本 x64 | `BatchPlotter.dll` |
 | 中望 CAD | ZWCAD 2024 x64 | `BatchPlotter2024.dll` |
 | AutoCAD | AutoCAD 2015 ~ 2024 x64 | `AcadBatchPlot.dll` |
 | AutoCAD | AutoCAD 2025 ~ 2027 x64 | `AcadBatchPlot.Core.dll` |
@@ -59,10 +59,13 @@ AutoCAD 2015 ~ 2024 全系列共用同一个 `AcadBatchPlot.dll`，使用 .NET F
 
 1. 下载 Release 里对应 CAD 版本的 zip 包，解压到固定目录，不要删除或移动。
 2. 打开 CAD，执行 `NETLOAD`，选择对应 DLL：
-   - 中望 CAD：`BatchPlotter.dll`
+   - 中望 CAD 2025 及更新版本：`BatchPlotter.dll`（`LA批打印-ZWCAD-*.zip`）
+   - 中望 CAD 2024：`BatchPlotter2024.dll`（`LA批打印-ZWCAD2024-*.zip`）
    - AutoCAD 2015 ~ 2024：`AcadBatchPlot.dll`
    - AutoCAD 2025 ~ 2027：`AcadBatchPlot.Core.dll`
 3. 点击菜单「批量打印」→「安装自动加载」。以后启动当前这套 CAD 会自动加载，无需再 `NETLOAD`。
+
+ZWCAD 2024 不要加载 2025 包中的 `BatchPlotter.dll`；ZWCAD 2025 及更新版本不要加载 `BatchPlotter2024.dll`。
 
 如果已经加载过旧版本，建议重启 CAD 后再加载新 DLL；菜单会随插件加载自动重建。
 
@@ -200,7 +203,7 @@ AutoCAD 2025 ~ 2027 如果菜单栏未显示，可以执行 `ZBP_SHOW_PANEL` 打
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构与主流程（命令、扫描、打印、拆图内核） |
 | [docs/用户使用说明.md](docs/用户使用说明.md) | 安装、菜单与常见问题 |
-| [docs/RELEASE_NOTES_v1.15.11.md](docs/RELEASE_NOTES_v1.15.11.md) | 当前版本发布说明 |
+| [docs/RELEASE_NOTES_v1.15.12.md](docs/RELEASE_NOTES_v1.15.12.md) | 当前版本发布说明 |
 | [docs/tutorial.html](docs/tutorial.html) | 图文教程 |
 
 ## 开发
@@ -252,13 +255,13 @@ dotnet build src\BatchPlotter\BatchPlotter.csproj -c Release
 .\scripts\build-dll.ps1 -Target All -Configuration Release
 ```
 
-生成本地发布目录与三组 ZIP：
+生成本地发布目录与四组 ZIP：
 
 ```powershell
-.\scripts\package-release.ps1 -Version 1.15.11
+.\scripts\package-release.ps1 -Version 1.15.12
 ```
 
-输出位于 `release\v1.15.11\`，包含 ZWCAD、AutoCAD 2015–2024、AutoCAD 2025–2027 三组完整安装目录和对应压缩包。
+输出位于 `release\v1.15.12\`，包含 ZWCAD、ZWCAD 2024、AutoCAD 2015–2024、AutoCAD 2025–2027 四组完整安装目录和对应压缩包。
 
 ### 双平台同步（默认）
 
@@ -279,14 +282,14 @@ dotnet build src\BatchPlotter\BatchPlotter.csproj -c Release
 一键发版（打包 → 打 tag → 双推 → 两侧创建 Release 并上传 ZIP）：
 
 ```powershell
-.\scripts\publish-release.ps1 -Version 1.15.11
+.\scripts\publish-release.ps1 -Version 1.15.12
 ```
 
 Gitee 需本机已保存凭据（私人令牌），或设置环境变量 `GITEE_TOKEN`。`git push origin` 已配置双 `pushurl`，日常推送也会同时到两边。
 
 ## 说明
 
-本项目支持 ZWCAD Enterprise，以及 AutoCAD 2015 ~ 2024 和 AutoCAD 2025 ~ 2027 两个兼容组。其他版本可能可以运行，但不在当前发布范围内。
+本项目支持 ZWCAD 2024、ZWCAD 2025 及更新的 Enterprise 版本，以及 AutoCAD 2015 ~ 2024 和 AutoCAD 2025 ~ 2027 两个兼容组。其他版本可能可以运行，但不在当前发布范围内。
 
 ## 协议
 

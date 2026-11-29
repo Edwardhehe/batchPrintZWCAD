@@ -1,0 +1,23 @@
+ZWCAD 2024 批量打印插件 v1.15.12
+
+本包仅适用于 ZWCAD 2024，请加载本目录中的 BatchPlotter2024.dll。
+ZWCAD 2025 及更新版本请改用发布包 LA批打印-ZWCAD-v1.15.12.zip，加载 BatchPlotter.dll，不要使用本包中的 BatchPlotter2024.dll。
+
+支持输出：PDF、PNG、JPG、DWF、DWG。
+PNG/JPG 使用插件自有 LA_png / LA_jpg 设备，预览与所选输出格式一致。
+
+安装（官方推荐）：
+1. 把本目录解压到固定位置，不要删除或移动。
+2. 打开中望 CAD 2024，命令行输入 NETLOAD。
+3. 选择本目录中的 BatchPlotter2024.dll。
+4. 点击菜单「批量打印」→「安装自动加载」。
+5. 以后启动当前这套中望 CAD 会自动加载，无需再 NETLOAD。
+
+卸载：
+1. 打开中望 CAD 2024。
+2. 点击菜单「批量打印」→「卸载自动加载」。
+3. 当前会话插件仍可用；关闭 CAD 后不再自动加载。解压目录可自行删除。
+4. 卸载不会删除图框库、设置和日志。
+
+用户数据位置：
+%APPDATA%\ZwcadBatchPlot
