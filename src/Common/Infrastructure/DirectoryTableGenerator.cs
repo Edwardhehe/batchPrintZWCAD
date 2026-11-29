@@ -546,7 +546,9 @@ public static class DirectoryTableGenerator
         {
             "Sequence" => (rowIndex + 1).ToString(),
             // 优先用识别结果（图框属性或三点图签的 Cad* 字段），避免清单里仍是序号占位。
-            "DrawingNumber" => FirstNonEmpty(job.CadDrawingNumber, job.DrawingNumber),
+            // [二开-功能1] 修改：图号列统一加前缀（开关关闭/前缀为空时完全等同原逻辑）
+            "DrawingNumber" => ApplyDrawingNumberPrefix(
+                FirstNonEmpty(job.CadDrawingNumber, job.DrawingNumber), settings),
             "Title" => FirstNonEmpty(job.CadTitle, job.Title),
             "PaperName" => ResolveDirectoryPaperName(job, settings),
             "Date" => FirstNonEmpty(job.CadDate, job.Date),
@@ -585,6 +587,23 @@ public static class DirectoryTableGenerator
 
         return "";
     }
+
+    // ===== [二开-功能1] 新增开始：图号统一前缀 =====
+    /// <summary>
+    /// [二开-功能1] 开关开启且前缀非空时，给目录里的图号统一加前缀；
+    /// 例如前缀 "暖施-" + 图号 "01" => "暖施-01"。开关关闭时原样返回，保持原版行为。
+    /// </summary>
+    private static string ApplyDrawingNumberPrefix(string drawingNumber, AppSettings settings)
+    {
+        if (string.IsNullOrEmpty(drawingNumber) || !settings.DirectoryDrawingNumberPrefixEnabled)
+        {
+            return drawingNumber;
+        }
+
+        var prefix = settings.DirectoryDrawingNumberPrefix;
+        return string.IsNullOrEmpty(prefix) ? drawingNumber : prefix + drawingNumber;
+    }
+    // ===== [二开-功能1] 新增结束 =====
 
     private static string ToCadDirectoryText(string value)
     {

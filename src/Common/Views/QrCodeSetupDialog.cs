@@ -42,6 +42,12 @@ public sealed class QrCodeSetupDialog : Form
     private readonly TransientFrameMarkers _markers;
     private readonly List<TitleBlockQrCode> _codes;
 
+    // [二开-签章] AutoCAD 非模态取点的交互句柄。与签章区域同样的问题：原 BeginModelessCadPick
+    // 缺 Editor.StartUserInteraction，二维码框选也会卡住，改为与普通字段框选一致的机制。
+#if AUTOCAD
+    private EditorUserInteraction? _cadPickUi;
+#endif
+
     private readonly ListBox _list = new();
     private readonly TextBox _nameBox = new();
     private readonly TextBox _templateBox = new();
@@ -614,9 +620,62 @@ public sealed class QrCodeSetupDialog : Form
         DrawMarkers(_markers, _codes, ReferenceFrame, _blockTransform, refresh);
     }
 
-    private void BeginCadPick() => SignatureSlotSetupDialog.BeginModelessCadPick(this);
+    // [二开-签章] AutoCAD 用 Editor.StartUserInteraction，ZWCAD 退回原 BeginModelessCadPick。
+    private void BeginCadPick()
+    {
+#if AUTOCAD
+#if ACAD_CORE
+        _cadPickUi = _editor.StartUserInteraction(Handle);
+#else
+        _cadPickUi = _editor.StartUserInteraction(this);
+#endif
+#else
+        SignatureSlotSetupDialog.BeginModelessCadPick(this);
+#endif
+    }
 
-    private void EndCadPick() => SignatureSlotSetupDialog.EndModelessCadPick(this);
+    private void EndCadPick()
+    {
+#if AUTOCAD
+        if (_cadPickUi != null)
+        {
+            _cadPickUi.End();
+            _cadPickUi = null;
+        }
+
+        // [二开-签章] 与 SignatureSlotSetupDialog 同一问题：StartUserInteraction(this) 会禁用窗口，
+        // 取点被中途取消时 End() 不一定恢复 Enabled，需显式恢复窗口状态。
+        RestoreCadPickWindow();
+#else
+        SignatureSlotSetupDialog.EndModelessCadPick(this);
+#endif
+    }
+
+    /// <summary>恢复因 StartUserInteraction 被禁用而失焦的录入窗，保证框选结束后窗口可继续操作。</summary>
+    private void RestoreCadPickWindow()
+    {
+        try
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            if (!Visible)
+            {
+                Visible = true;
+            }
+
+            Enabled = true;
+            TopMost = true;
+            BringToFront();
+            Activate();
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("二维码", "恢复二维码区域窗口状态失败：" + ex.Message, ex);
+        }
+    }
 
     // ---------------- 静态换算（父对话框也调用） ----------------
 

@@ -108,6 +108,12 @@
                                 <CheckBox x:Name="_useFileNameAsPdfBookmark" Content="文件名作为书签" Margin="0,0,0,2" />
                                 <CheckBox x:Name="_mergePdfByPaperSize" Content="按纸张大小合并" Margin="0,0,0,2" />
                                 <CheckBox x:Name="_keepIndividualPdfsWhenMerging" Content="合并时同时保留单个 PDF" Margin="0,0,0,2" />
+                                <!-- [二开-B] 新增开始：信息1分组 -->
+                                <CheckBox x:Name="_groupPdfByInfo1Folder" Content="按“信息1”分文件夹存放单张 PDF" Margin="0,0,0,2"
+                                          ToolTip="开启后，每张单张 PDF 保存到以该图纸“信息1”命名的子文件夹；若指定文件夹已写 $(信息1)，则按占位符解析。" />
+                                <CheckBox x:Name="_mergePdfByInfo1" Content="按“信息1”分组合并 PDF（相同信息1合并为一个）" Margin="0,0,0,2"
+                                          ToolTip="开启后，相同“信息1”的图纸合并为一个 PDF，并放入对应的信息1文件夹。" />
+                                <!-- [二开-B] 新增结束 -->
                                 <TextBlock Foreground="DimGray"
                                            Text="同一纸张尺寸合并到一个 PDF；一批图纸包含多种尺寸时，按尺寸分别生成多个 PDF。" />
                             </StackPanel>
@@ -140,6 +146,8 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <!-- [二开-B] 新增：参数化路径说明行 -->
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" Foreground="#239137" Text="文件命名用以下字母表示各类信息：" />
                             <Grid Grid.Row="1" Margin="0,4">
@@ -164,6 +172,10 @@
                             </Grid>
                             <TextBlock Grid.Row="2" Foreground="#239137" Text="N：序号（顺序与打印顺序一致）" />
                             <TextBlock Grid.Row="3" Foreground="#239137" Text="输入这些字母本身时请用 \ 转义，例如 \A 输出 A。" Margin="0,4,0,0" />
+                            <!-- [二开-B] 新增：$(...) 参数化保存路径说明 -->
+                            <TextBlock Grid.Row="4" Foreground="#C0392B"
+                                       Text="[二开] 保存文件夹支持 $(信息1)、$(信息2)、$(图号)、$(图名)，例如 D:\temp\$(信息1)。"
+                                       Margin="0,4,0,0" />
                         </Grid>
                     </Border>
 
@@ -292,6 +304,13 @@
                                 <CheckBox x:Name="_directoryDrawGridLines" Content="绘制目录框线" Margin="0,0,16,0" />
                                 <CheckBox x:Name="_directoryAskTableBreak" Content="生成时询问分栏高度"
                                           ToolTip="开启后，生成目录时会点取单栏最大高度（图面单位）；表格向右分栏且右栏重复表头。回车可跳过。默认关闭。" />
+                                <!-- [二开-功能1] 新增开始：图号统一前缀（图号前加文本框） -->
+                                <CheckBox x:Name="_directoryDrawingNumberPrefixEnabled" Content="图号加前缀" Margin="12,0,4,0"
+                                          ToolTip="开启后，生成图纸目录时图号前统一加上右侧输入的文本。" />
+                                <TextBox x:Name="_directoryDrawingNumberPrefix" Width="110" VerticalContentAlignment="Center"
+                                         ToolTip="例如输入 暖施- ，图号 01 将显示为 暖施-01" />
+                                <TextBlock Text="如：暖施-" Foreground="DimGray" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                <!-- [二开-功能1] 新增结束 -->
                             </StackPanel>
                         </Grid>
                     </GroupBox>

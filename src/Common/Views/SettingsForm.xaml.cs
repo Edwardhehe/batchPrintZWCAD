@@ -1206,6 +1206,9 @@ public sealed partial class SettingsForm : Window
         _useFileNameAsPdfBookmark.IsChecked = settings.UseFileNameAsPdfBookmark;
         _mergePdfByPaperSize.IsChecked = settings.MergePdfByPaperSize;
         _keepIndividualPdfsWhenMerging.IsChecked = settings.KeepIndividualPdfsWhenMerging;
+        // [二开-B] 回填信息1分组设置
+        _groupPdfByInfo1Folder.IsChecked = settings.GroupPdfByInfo1Folder;
+        _mergePdfByInfo1.IsChecked = settings.MergePdfByInfo1;
         _openOutputDirectoryAfterBatchPrint.IsChecked = settings.OpenOutputDirectoryAfterBatchPrint;
         _openMergedPdfAfterMerge.IsChecked = settings.OpenMergedPdfAfterMerge;
         _generatePrintLog.IsChecked = settings.GeneratePrintLog;
@@ -1230,6 +1233,9 @@ public sealed partial class SettingsForm : Window
         _directoryDrawHeader.IsChecked = settings.DirectoryDrawHeader;
         _directoryDrawGridLines.IsChecked = settings.DirectoryDrawGridLines;
         _directoryAskTableBreak.IsChecked = settings.DirectoryAskTableBreak;
+        // [二开-功能1] 回填图号统一前缀设置
+        _directoryDrawingNumberPrefixEnabled.IsChecked = settings.DirectoryDrawingNumberPrefixEnabled;
+        _directoryDrawingNumberPrefix.Text = settings.DirectoryDrawingNumberPrefix ?? "";
         SelectTextStyle(settings.DirectoryTextStyleName);
         LoadDirectoryColumns(settings.DirectoryColumns);
         _longPaperNameFormat.SelectedIndex = Math.Max(0, Math.Min(5, (int)settings.LongPaperNameFormat));
@@ -1299,6 +1305,9 @@ public sealed partial class SettingsForm : Window
         current.UseFileNameAsPdfBookmark = _useFileNameAsPdfBookmark.IsChecked == true;
         current.MergePdfByPaperSize = _mergePdfByPaperSize.IsChecked == true;
         current.KeepIndividualPdfsWhenMerging = _keepIndividualPdfsWhenMerging.IsChecked == true;
+        // [二开-B] 读取信息1分组设置
+        current.GroupPdfByInfo1Folder = _groupPdfByInfo1Folder.IsChecked == true;
+        current.MergePdfByInfo1 = _mergePdfByInfo1.IsChecked == true;
         current.OpenOutputDirectoryAfterBatchPrint = _openOutputDirectoryAfterBatchPrint.IsChecked == true;
         current.OpenMergedPdfAfterMerge = _openMergedPdfAfterMerge.IsChecked == true;
         current.GeneratePrintLog = _generatePrintLog.IsChecked == true;
@@ -1329,6 +1338,9 @@ public sealed partial class SettingsForm : Window
         current.DirectoryDrawHeader = _directoryDrawHeader.IsChecked == true;
         current.DirectoryDrawGridLines = _directoryDrawGridLines.IsChecked == true;
         current.DirectoryAskTableBreak = _directoryAskTableBreak.IsChecked == true;
+        // [二开-功能1] 读取图号统一前缀设置
+        current.DirectoryDrawingNumberPrefixEnabled = _directoryDrawingNumberPrefixEnabled.IsChecked == true;
+        current.DirectoryDrawingNumberPrefix = _directoryDrawingNumberPrefix.Text.Trim();
         current.DirectoryColumns = directoryColumns;
         current.LongPaperNameFormat = (LongPaperNameFormat)Math.Max(0, Math.Min(5, _longPaperNameFormat.SelectedIndex));
         current.LongPaperSnapToleranceMm = _longPaperSnapTolerance.Value;

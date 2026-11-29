@@ -1613,8 +1613,11 @@ public static class RectangleFrameScanner
     /// <summary>属性 Tag「图名」的严格匹配名。</summary>
     private const string TitleAttributeTag = "图名";
     /// <summary>
-    /// 在当前布局空间一次性枚举顶层块参照属性，把框内非空「图号」「图名」填入作业。
+    /// 在当前布局空间一次性枚举顶层块参照属性，把框内非空「图号」「图名」「信息1」「信息2」填入作业。
     /// 同一框多个命中时取离该框右下角（MaxX, MinY）最近的；不深入嵌套块。
+    /// [二开-B] 修改：图号/图名 TAG 优先取「属性框配置」里的映射，未配置时回退硬编码；
+    /// 新增读取信息1/信息2（TAG 来自 TitleBlockTagInfo1/Info2，默认「信息1」「信息2」），
+    /// 使通用型（矩形框）批打也能按信息1分文件夹/分组合并。
     /// </summary>
     private static void FillAttributeIdentities(
         Database database,
@@ -1626,8 +1629,16 @@ public static class RectangleFrameScanner
         {
             return;
         }
+        // [二开-B] 解析实际要匹配的 TAG 名：优先配置，其次硬编码默认，最后用字段名兜底。
+        var tags = _identityTags;
+        var numberTag = !string.IsNullOrWhiteSpace(tags?.DrawingNumber) ? tags!.DrawingNumber!.Trim() : DrawingNumberAttributeTag;
+        var titleTag = !string.IsNullOrWhiteSpace(tags?.Title) ? tags!.Title!.Trim() : TitleAttributeTag;
+        var info1Tag = !string.IsNullOrWhiteSpace(tags?.Info1) ? tags!.Info1!.Trim() : "信息1";
+        var info2Tag = !string.IsNullOrWhiteSpace(tags?.Info2) ? tags!.Info2!.Trim() : "信息2";
         var numberCandidates = new List<(string Text, double X, double Y)>();
         var titleCandidates = new List<(string Text, double X, double Y)>();
+        var info1Candidates = new List<(string Text, double X, double Y)>();
+        var info2Candidates = new List<(string Text, double X, double Y)>();
         using (var tr = database.TransactionManager.StartTransaction())
         {
             var owner = (BlockTableRecord)tr.GetObject(ownerId, OpenMode.ForRead);
@@ -1663,19 +1674,29 @@ public static class RectangleFrameScanner
                         continue;
                     }
                     var point = attribute.Position;
-                    if (string.Equals(tag, DrawingNumberAttributeTag, StringComparison.Ordinal))
+                    if (string.Equals(tag, numberTag, StringComparison.Ordinal))
                     {
                         numberCandidates.Add((text, point.X, point.Y));
                     }
-                    else if (string.Equals(tag, TitleAttributeTag, StringComparison.Ordinal))
+                    else if (string.Equals(tag, titleTag, StringComparison.Ordinal))
                     {
                         titleCandidates.Add((text, point.X, point.Y));
+                    }
+                    // [二开-B] 新增：读取信息1/信息2
+                    else if (string.Equals(tag, info1Tag, StringComparison.Ordinal))
+                    {
+                        info1Candidates.Add((text, point.X, point.Y));
+                    }
+                    else if (string.Equals(tag, info2Tag, StringComparison.Ordinal))
+                    {
+                        info2Candidates.Add((text, point.X, point.Y));
                     }
                 }
             }
             tr.Commit();
         }
-        if (numberCandidates.Count == 0 && titleCandidates.Count == 0)
+        if (numberCandidates.Count == 0 && titleCandidates.Count == 0
+            && info1Candidates.Count == 0 && info2Candidates.Count == 0)
         {
             return;
         }
@@ -1694,6 +1715,19 @@ public static class RectangleFrameScanner
             {
                 job.CadTitle = title;
                 job.Title = title;
+            }
+            // [二开-B] 新增：填入信息1/信息2
+            if (string.IsNullOrWhiteSpace(job.CadInfo1)
+                && TryPickClosestAttribute(info1Candidates, rectangle, out var info1))
+            {
+                job.CadInfo1 = info1;
+                job.Info1 = info1;
+            }
+            if (string.IsNullOrWhiteSpace(job.CadInfo2)
+                && TryPickClosestAttribute(info2Candidates, rectangle, out var info2))
+            {
+                job.CadInfo2 = info2;
+                job.Info2 = info2;
             }
         }
     }

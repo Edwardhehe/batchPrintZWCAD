@@ -310,6 +310,29 @@ public static class FileNameSanitizer
                 continue;
             }
 
+            // [二开-B] 新增：支持 $(信息1) 等参数化占位符，与原版单字母占位符共存
+            if (character == '$' && index + 1 < value.Length && value[index + 1] == '(')
+            {
+                var close = value.IndexOf(')', index + 2);
+                if (close > index + 2)
+                {
+                    var token = value.Substring(index + 2, close - index - 2);
+                    var tokenValue = Info1PathHelper.ResolveToken(token, job);
+                    if (tokenValue == null)
+                    {
+                        // 未知占位符：原样输出，便于发现拼写问题
+                        result.Append(value, index, close - index + 1);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(tokenValue))
+                    {
+                        result.Append(tokenValue.Trim());
+                    }
+                    index = close;
+                    continue;
+                }
+            }
+            // [二开-B] 新增结束
+
             var replacement = character switch
             {
                 'A' => job.DrawingNumber,

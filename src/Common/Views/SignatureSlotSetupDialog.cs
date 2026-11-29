@@ -51,6 +51,8 @@ public sealed class SignatureSlotSetupDialog : Form
     public static readonly string[] StandardSlots =
     {
         "设计人员1", "设计人员2", "设计人员3", "设计人员4", "设计人员5", "设计人员6",
+        // [二开-签章] 新增第 7 个设计人员槽位。
+        "设计人员7",
         "出图章", "注册师章", "竣工图章",
     };
 
@@ -64,6 +66,14 @@ public sealed class SignatureSlotSetupDialog : Form
     private readonly Dictionary<string, CheckBox> _autoChecks = new(StringComparer.OrdinalIgnoreCase);
     private readonly ToolTip _toolTip = new();
     private readonly SignatureLibrary _library;
+
+    // [二开-签章] AutoCAD 非模态取点的交互句柄。原实现（BeginModelessCadPick）只改 Opacity/Enabled，
+    // 没有调用 Editor.StartUserInteraction，导致 GetPoint/GetCorner 拿不到输入焦点——签章区域框选
+    // 「第一个角点一直卡住、只能 ESC 退出」，位置写不进去，进而盖章没效果。改为与普通字段框选
+    // （FieldBoxSelectDialog.BeginCadPick）一致的 StartUserInteraction 机制。
+#if AUTOCAD
+    private EditorUserInteraction? _cadPickUi;
+#endif
 
     /// <summary>重建下拉项时置位，挡住 SelectionChanged / CheckedChanged 的相互触发。</summary>
     private bool _updating;
@@ -153,8 +163,9 @@ public sealed class SignatureSlotSetupDialog : Form
 
         Text = "设置签章区域";
         // 高度留出提示行：有旧版自定义槽位时提示会多出一行。
-        UiLayout.ConfigureForm(this, 690, 476, 640, 444);
-        ClientSize = new Size(UiLayout.Scale(690), UiLayout.Scale(476));
+        // [二开-签章] 设计人员 6→7 多一行槽位，窗口高度相应加一行（+34），避免最后一项/按钮被裁掉。
+        UiLayout.ConfigureForm(this, 690, 510, 640, 444);
+        ClientSize = new Size(UiLayout.Scale(690), UiLayout.Scale(510));
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ShowInTaskbar = false;
         // 与父对话框一致：核对红框时不挡 CAD 缩放/平移。
@@ -199,7 +210,7 @@ public sealed class SignatureSlotSetupDialog : Form
             .Where(name => !StandardSlots.Contains(name, StringComparer.OrdinalIgnoreCase))
             .ToList();
         var hintText =
-            "逐项点「框选」，在 CAD 里框住图签上对应的格子；一次可以连框多个位置（右键结束），"
+            "逐项点「框选」，在 CAD 里框住图签上对应的格子；一次可以连框多个位置（框完按 Y 继续、N 结束），"
             + "适合一个人要签多处的情况。\n"
             + "「自动读取」＝出图时从签名库自动取同类签名（库里只有一个手写签名时就是它）；"
             + "不勾则按下拉里手工绑定的那条盖。设计人员槽位不填也可以，出图时自动跳过。\n"
@@ -337,8 +348,8 @@ public sealed class SignatureSlotSetupDialog : Form
             while (true)
             {
                 var firstPrompt = added == 0
-                    ? $"\n框选「{slotName}」第 1 个位置第一个角点（可连续框多个位置，右键结束）: "
-                    : $"\n继续框选「{slotName}」第 {added + 1} 个位置第一个角点（右键结束）: ";
+                    ? $"\n框选「{slotName}」第 1 个位置第一个角点（ESC 取消）: "
+                    : $"\n框选「{slotName}」第 {added + 1} 个位置第一个角点（ESC 取消）: ";
                 var first = _editor.GetPoint(new PromptPointOptions(firstPrompt));
                 if (first.Status != PromptStatus.OK)
                 {
@@ -388,6 +399,13 @@ public sealed class SignatureSlotSetupDialog : Form
                 ApplyFrameScale(slot, ReferenceFrame, PaperWidthMm, PaperHeightMm);
                 RedrawSlotMarkers(slotName);
                 UpdateStatus(slotName);
+
+                // [二开-签章] 框完一处后，用 Y/N 决定是否继续框下一个位置，不再依赖「右键结束」——
+                // 右键在非模态 CAD 取点里经常被宿主当作取消/重复上一点，结束不可靠导致位置没保存。
+                if (!AskContinuePicking(slotName, added))
+                {
+                    break;
+                }
             }
         }
         finally
@@ -406,6 +424,31 @@ public sealed class SignatureSlotSetupDialog : Form
         PluginLog.Timing(
             $"[签章] 槽位「{slotName}」本次框选 {added} 处，共 {regions.Count} 处；"
             + $"末处 距右 {last.RightInsetMm:F1} 距下 {last.BottomInsetMm:F1} {last.WidthMm:F1}×{last.HeightMm:F1}mm");
+    }
+
+    /// <summary>
+    /// [二开-签章] 框完一个位置后询问是否继续框下一个位置：Y=继续、N=结束。
+    /// <para>
+    /// 原实现靠「右键结束」结束连框循环，但在非模态 CAD 取点里右键常被宿主拦截，
+    /// 要么当成取消当前取点、要么当成重复上一点，导致「继续框第 2 个位置」永远结束不掉、
+    /// 或位置没写回。改用显式 Y/N 关键字，结束与否由用户明确决定，不再依赖右键。
+    /// </para>
+    /// </summary>
+    private bool AskContinuePicking(string slotName, int added)
+    {
+        var options = new PromptKeywordOptions(
+            $"\n已框选「{slotName}」第 {added} 个位置。继续框选下一个位置? [是(Y)/否(N)]")
+        {
+            AllowNone = true,
+        };
+        options.Keywords.Add("Yes", "Y", "是");
+        options.Keywords.Add("No", "N", "否");
+        options.Keywords.Default = "No";
+
+        var result = _editor.GetKeywords(options);
+        // 明确选「否」或直接回车/取消 → 结束；只有明确「是」才继续。
+        return result.Status == PromptStatus.OK
+            && !string.Equals(result.StringResult, "No", StringComparison.OrdinalIgnoreCase);
     }
 
     private void ClearSlot(string slotName)
@@ -780,7 +823,14 @@ public sealed class SignatureSlotSetupDialog : Form
             System.Threading.Thread.Sleep(15);
         }
 
-        return form.IsDisposed ? DialogResult.Cancel : form.DialogResult;
+        // [二开-签章] 根因修复：CadApp.ShowModelessDialog 是非模态显示（等价 Show()），
+        // 用户点「确定」→ Close() 会**同步 Dispose** 窗体，此时 form.IsDisposed 已为 true。
+        // 旧代码 `return form.IsDisposed ? DialogResult.Cancel : form.DialogResult;` 因此把
+        // 「确定」也当成「取消」返回，导致父窗口 `if (ShowOverCad(dialog)==OK)` 永不成立，
+        // SignatureSlots 从不写回 → 签章设置保存不上、图框库无槽位 → 出图跳过盖章。
+        // DialogResult 是普通属性，Dispose 不会清空它，直接读即可；仅在异常关窗（值为 None）时兜底取消。
+        var result = form.DialogResult;
+        return result == DialogResult.None ? DialogResult.Cancel : result;
     }
 
     private Control MakeSlotRow(string slotName, Label statusLabel)
@@ -839,7 +889,7 @@ public sealed class SignatureSlotSetupDialog : Form
         selectButton.Dock = DockStyle.Fill;
         selectButton.Margin = new Padding(0, UiLayout.Scale(5), UiLayout.Scale(3), UiLayout.Scale(5));
         selectButton.Click += (_, _) => PickSlot(slotName);
-        _toolTip.SetToolTip(selectButton, "可以连续框多个位置：框完一个接着框下一个，右键结束。重新点一次则整组替换。");
+        _toolTip.SetToolTip(selectButton, "可以连续框多个位置：框完一个后按 Y 继续框下一个、按 N 结束。重新点一次则整组替换。");
 
         var clearButton = UiLayout.CreateButton("清除", 60);
         clearButton.Dock = DockStyle.Fill;
@@ -1054,7 +1104,63 @@ public sealed class SignatureSlotSetupDialog : Form
         return $"手工绑定：{bound.Name}";
     }
 
-    private void BeginCadPick() => BeginModelessCadPick(this);
+    // [二开-签章] 框选前让出 CAD 输入：AutoCAD 用 Editor.StartUserInteraction（与普通字段框选一致），
+    // ZWCAD 等无该 API 时退回原 BeginModelessCadPick（Hide/Show + Opacity）。
+    private void BeginCadPick()
+    {
+#if AUTOCAD
+#if ACAD_CORE
+        _cadPickUi = _editor.StartUserInteraction(Handle);
+#else
+        _cadPickUi = _editor.StartUserInteraction(this);
+#endif
+#else
+        BeginModelessCadPick(this);
+#endif
+    }
 
-    private void EndCadPick() => EndModelessCadPick(this);
+    private void EndCadPick()
+    {
+#if AUTOCAD
+        if (_cadPickUi != null)
+        {
+            _cadPickUi.End();
+            _cadPickUi = null;
+        }
+
+        // [二开-签章] StartUserInteraction(this) 会让 AutoCAD 把窗口禁用（变灰）并接管焦点。
+        // 正常取点结束 End() 会恢复窗口；但当取点被中途取消（对角点按回车、Y/N 询问返回「否」）时，
+        // AutoCAD 不一定自动恢复窗口的 Enabled，导致整个「设置签章区域」窗口一直灰着、点不动也关不掉。
+        // 这里在 End() 之后显式恢复窗口状态，与 ZWCAD 分支 EndModelessCadPick 的行为对齐。
+        RestoreCadPickWindow();
+#else
+        EndModelessCadPick(this);
+#endif
+    }
+
+    /// <summary>恢复因 StartUserInteraction 被禁用/置后而失焦的录入窗，保证框选结束后窗口可继续操作。</summary>
+    private void RestoreCadPickWindow()
+    {
+        try
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            if (!Visible)
+            {
+                Visible = true;
+            }
+
+            Enabled = true;
+            TopMost = true;
+            BringToFront();
+            Activate();
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("签章", "恢复签章区域窗口状态失败：" + ex.Message, ex);
+        }
+    }
 }

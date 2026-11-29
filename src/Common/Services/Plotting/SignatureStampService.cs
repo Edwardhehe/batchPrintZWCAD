@@ -36,13 +36,22 @@ public static class SignatureStampService
             return;
         }
 
+        // [二开-签章] 打印前就把开关、图框名、输出文件记下来：一旦没盖章，日志能直接定位是开关没勾、
+        // 图框没匹配、还是输出不是 PDF 等，而不是静默跳过无从排查。
+        PluginLog.Timing(
+            $"[签章] 进入盖章：图框={job.BlockName} 输出={job.OutputPath} "
+            + $"打印签名={(signatureEnabled ? "开" : "关")} 打印印章={(stampEnabled ? "开" : "关")} "
+            + $"打印二维码={(qrEnabled ? "开" : "关")}");
+
         if (!PdfAutoRotateService.IsPdfPath(job.OutputPath))
         {
+            PluginLog.Timing($"[签章] 输出不是 PDF（{job.OutputPath}），跳过盖章");
             return;
         }
 
         if (!File.Exists(job.OutputPath))
         {
+            PluginLog.Timing($"[签章] 输出 PDF 不存在（{job.OutputPath}），跳过盖章");
             return;
         }
 
