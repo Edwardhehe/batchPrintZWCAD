@@ -2563,7 +2563,7 @@ public sealed partial class RectangleBatchPlotForm : Window
         RefreshSavePathModeOptions(preserveSelection: false);
 
         // [二开-保存路径] 恢复上次的保存路径模式：按 SavePathMode 恢复下拉框选中项与路径。
-        // 默认（未设置过）SavePathMode==2，即"指定文件夹"，RefreshSavePathModeOptions 已默认选中索引 2。
+        // 未设置过时 SavePathMode==0，即「源文件路径」，与原版默认一致。
         if (_settings.SavePathMode == 2)
         {
             _savePathModeCombo.SelectedIndex = 2;
@@ -2855,10 +2855,10 @@ public sealed partial class RectangleBatchPlotForm : Window
     private void RefreshSavePathModeOptions(bool preserveSelection)
     {
         // [二开-保存路径] 新增第三项"指定文件夹"，保留原两项；preserveSelection 时优先保持原选中项。
-        // [二开-保存路径] 第六轮：默认选中项改为索引 2（"指定文件夹"），对应需求"默认【指定文件夹】"。
+        // 未恢复选中项时默认 0（源文件路径），与原版及现有用户习惯一致。
         var selectedIndex = preserveSelection && _savePathModeCombo.SelectedIndex >= 0
             ? Math.Min(_savePathModeCombo.SelectedIndex, 2)
-            : 2;
+            : 0;
         var format = SelectedOutputFormat;
         var formatPathText = string.IsNullOrWhiteSpace(format)
             ? "源文件路径/输出格式"

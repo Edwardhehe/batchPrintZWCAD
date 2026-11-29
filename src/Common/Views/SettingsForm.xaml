@@ -106,16 +106,19 @@
                         <GroupBox Header="PDF 合并" Margin="0,0,0,4" Padding="8">
                             <StackPanel>
                                 <CheckBox x:Name="_useFileNameAsPdfBookmark" Content="文件名作为书签" Margin="0,0,0,2" />
-                                <CheckBox x:Name="_mergePdfByPaperSize" Content="按纸张大小合并" Margin="0,0,0,2" />
+                                <CheckBox x:Name="_mergePdfByPaperSize" Content="按纸张大小合并" Margin="0,0,0,2"
+                                          Checked="MergeGroupingMode_Changed" Unchecked="MergeGroupingMode_Changed"
+                                          ToolTip="开启后，同一纸张尺寸合并到一个 PDF。与「按信息1分组合并」互斥：在本页勾选其中一项会取消另一项。若两处都曾开启，出图时按信息1分组。" />
                                 <CheckBox x:Name="_keepIndividualPdfsWhenMerging" Content="合并时同时保留单个 PDF" Margin="0,0,0,2" />
                                 <!-- [二开-B] 新增开始：信息1分组 -->
                                 <CheckBox x:Name="_groupPdfByInfo1Folder" Content="按“信息1”分文件夹存放单张 PDF" Margin="0,0,0,2"
                                           ToolTip="开启后，每张单张 PDF 保存到以该图纸“信息1”命名的子文件夹；若指定文件夹已写 $(信息1)，则按占位符解析。" />
                                 <CheckBox x:Name="_mergePdfByInfo1" Content="按“信息1”分组合并 PDF（相同信息1合并为一个）" Margin="0,0,0,2"
-                                          ToolTip="开启后，相同“信息1”的图纸合并为一个 PDF，并放入对应的信息1文件夹。" />
+                                          Checked="MergeGroupingMode_Changed" Unchecked="MergeGroupingMode_Changed"
+                                          ToolTip="开启后，相同「信息1」的图纸合并为一个 PDF，并放入对应的信息1文件夹（信息1为空时归入「未分组」）。与「按纸张大小合并」互斥：在本页勾选其中一项会取消另一项。若两处都曾开启，出图时按信息1分组。" />
                                 <!-- [二开-B] 新增结束 -->
                                 <TextBlock Foreground="DimGray"
-                                           Text="同一纸张尺寸合并到一个 PDF；一批图纸包含多种尺寸时，按尺寸分别生成多个 PDF。" />
+                                           Text="同一纸张尺寸合并到一个 PDF；一批图纸包含多种尺寸时，按尺寸分别生成多个 PDF。与「按信息1分组合并」同时勾选时，出图以信息1分组为准。" />
                             </StackPanel>
                         </GroupBox>
 

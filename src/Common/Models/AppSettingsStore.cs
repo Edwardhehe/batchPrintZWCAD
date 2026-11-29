@@ -108,12 +108,12 @@ public sealed class AppSettings
     public string CustomOutputDirectoryPath { get; set; } = "";
     /// <summary>
     /// [二开-保存路径] 保存路径模式（下拉框索引），作为参数持久化保存：
-    /// 0 = 源文件路径（用户显式改选）；
+    /// 0 = 源文件路径（与原版默认一致，现有用户升级后保持此项）；
     /// 1 = 源文件路径/输出格式（如 PDF）；
-    /// 2 = 指定文件夹（按用户设置的路径，配合 CustomOutputDirectoryPath，默认值）。
-    /// 默认 2，对应需求"默认【指定文件夹】；指定文件夹为空时兜底用『源文件路径/PDF』"。
+    /// 2 = 指定文件夹（按用户设置的路径，配合 CustomOutputDirectoryPath）。
+    /// 默认 0，避免升级后把原「源文件路径」改成「指定文件夹」。
     /// </summary>
-    public int SavePathMode { get; set; } = 2;
+    public int SavePathMode { get; set; } = 0;
     // ===== [二开-保存路径] 新增结束 =====
 
     /// <summary>
@@ -489,16 +489,15 @@ public static class AppSettingsStore
         settings.RasterExportDpi = RasterExportSettings.NormalizeDpi(settings.RasterExportDpi);
         settings.RasterExportJpegQuality = RasterExportSettings.NormalizeJpegQuality(settings.RasterExportJpegQuality);
 
-        // [二开-保存路径] 保存路径模式兜底校验：
-        // 1) 非法索引（含历史遗留的 0/1，见下）统一回落到默认 2（"指定文件夹"）；
-        // 2) 兼容早期 r3/r4/r5 版本：旧配置只有 UseCustomOutputDirectory=true 而无 SavePathMode 时，
-        //    识别为"指定文件夹"模式（2），避免升级后丢记忆。
-        // [二开-保存路径] 第七轮：需求要求「保存路径」默认项强制为【指定文件夹】（2）。
-        //    但早期版本可能已把 0/1 持久化进 Settings.json，且 0/1 是"合法"索引，
-        //    导致每次打开都恢复成「源文件路径」/「源文件路径/PDF」而非默认项。
-        //    因此这里把非 2 的值一律回落为 2，强制默认【指定文件夹】。
-        //    用户之后在界面上主动改选 0/1 时，SaveCurrentSettings 会重新写回对应值，不影响记忆。
-        if (settings.SavePathMode != 2)
+        // [二开-保存路径] 保存路径模式校验：0/1/2 都合法并保持记忆，不再强制改回 2。
+        // 非法索引回落到 0（源文件路径，与原版默认一致）。
+        // 现有主线 Settings.json 没有 SavePathMode 时，属性默认 0，升级后仍为「源文件路径」。
+        // 兼容早期二开 r3/r4：只有 UseCustomOutputDirectory=true、SavePathMode 仍为 0 时，视为「指定文件夹」。
+        if (settings.SavePathMode < 0 || settings.SavePathMode > 2)
+        {
+            settings.SavePathMode = 0;
+        }
+        if (settings.UseCustomOutputDirectory && settings.SavePathMode == 0)
         {
             settings.SavePathMode = 2;
         }

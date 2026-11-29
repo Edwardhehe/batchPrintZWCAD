@@ -325,7 +325,8 @@ public static class FileNameSanitizer
                     }
                     else if (!string.IsNullOrWhiteSpace(tokenValue))
                     {
-                        result.Append(tokenValue.Trim());
+                        // 清洗 : \ 等非法文件名字符，避免 $(图名)、$(信息1) 等破坏路径。
+                        result.Append(FileNameSanitizer.Clean(tokenValue));
                     }
                     index = close;
                     continue;

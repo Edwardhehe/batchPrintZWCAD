@@ -379,6 +379,9 @@ public sealed partial class SettingsForm : Window
     /// <summary>本次窗口中删除的内置比例（保存时写入 RemovedBuiltInScales）。</summary>
     private HashSet<double> _removedBuiltInScales = new();
 
+    /// <summary>回填控件时忽略互斥勾选事件，避免改写已保存的设置。</summary>
+    private bool _applyingSettings;
+
     /// <summary>
     /// 设置/获取下次打开设置窗口时默认显示的标签页索引（0=常规, 1=文件名, 2=图纸目录, 3=比例设置）。
     /// 调用方在窗体关闭后读取 <see cref="SelectedTabIndex"/> 并传入下一次构造，实现图中交互后回到原标签页。
@@ -1197,6 +1200,9 @@ public sealed partial class SettingsForm : Window
 
     private void Apply(AppSettings settings)
     {
+        _applyingSettings = true;
+        try
+        {
         _paperTolerance.Value = settings.PaperMatchToleranceMm;
         _recognizeFourLineRectangleFrames.IsChecked = settings.RecognizeFourLineRectangleFrames;
         _hideFrameBoundaryWhenPlotting.IsChecked = settings.HideFrameBoundaryWhenPlotting;
@@ -1249,6 +1255,32 @@ public sealed partial class SettingsForm : Window
         _tagInfo1.Text = settings.TitleBlockTagInfo1 ?? "";
         _tagInfo2.Text = settings.TitleBlockTagInfo2 ?? "";
         ReloadScaleList(settings);
+        }
+        finally
+        {
+            _applyingSettings = false;
+        }
+    }
+
+    /// <summary>
+    /// 「按纸张大小合并」与「按信息1分组合并」在界面上互斥：用户勾选一项时取消另一项。
+    /// 回填已保存设置时不改写（避免把历史上同时勾选的配置悄悄改掉）；出图时若两者都开，按信息1分组。
+    /// </summary>
+    private void MergeGroupingMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_applyingSettings || _mergePdfByPaperSize == null || _mergePdfByInfo1 == null)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(sender, _mergePdfByInfo1) && _mergePdfByInfo1.IsChecked == true)
+        {
+            _mergePdfByPaperSize.IsChecked = false;
+        }
+        else if (ReferenceEquals(sender, _mergePdfByPaperSize) && _mergePdfByPaperSize.IsChecked == true)
+        {
+            _mergePdfByInfo1.IsChecked = false;
+        }
     }
 
     private void SaveSettings()

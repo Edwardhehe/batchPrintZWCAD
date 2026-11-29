@@ -101,7 +101,7 @@ public static class Info1PathHelper
                     }
                     else if (!string.IsNullOrWhiteSpace(value))
                     {
-                        result.Append(cleanForPath ? FileNameSanitizer.Clean(value) : value.Trim());
+                        result.Append(FileNameSanitizer.Clean(value));
                     }
                     // 空值：替换为空串
                     index = close;
@@ -151,42 +151,48 @@ public static class Info1PathHelper
     }
 
     /// <summary>
-    /// [二开-调整] 计算"按信息1分组合并"的合并 PDF 输出目录：
-    /// 返回信息1文件夹的"上一级"目录（若末级文件夹名恰为该图纸的信息1名，则取父目录；
-    /// 否则说明没有信息1子文件夹，直接返回原目录）。
-    /// 这样单张 PDF 仍按信息1子文件夹存放，合并结果放回上一级统一查看。
+    /// 分组文件夹名：优先用清洗后的「信息1」；为空或「未命名」时归入「未分组」，避免生成 _合并.pdf。
+    /// </summary>
+    public static string ResolveInfo1GroupFolder(PlotJob? job)
+    {
+        var folder = FileNameSanitizer.Clean(ResolveInfo1(job));
+        if (string.IsNullOrWhiteSpace(folder) || string.Equals(folder, "未命名", StringComparison.Ordinal))
+        {
+            return "未分组";
+        }
+
+        return folder;
+    }
+
+    /// <summary>
+    /// 计算"按信息1分组合并"的合并 PDF 输出目录：放到对应的信息1文件夹内
+    ///（与设置提示一致；信息1为空时放入「未分组」）。
+    /// 若目录末级已经是该分组文件夹，则不再追加。
     /// </summary>
     public static string GetMergeOutputDirectory(string groupDirectory, PlotJob job)
     {
+        var folder = ResolveInfo1GroupFolder(job);
         var directory = (groupDirectory ?? "").Trim();
         if (directory.Length == 0)
         {
-            return directory;
-        }
-
-        var info1 = FileNameSanitizer.Clean(ResolveInfo1(job));
-        if (string.IsNullOrWhiteSpace(info1))
-        {
-            return directory;
+            return folder;
         }
 
         var trimmed = directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var lastSegment = Path.GetFileName(trimmed);
-        if (string.Equals(lastSegment, info1, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(lastSegment, folder, StringComparison.OrdinalIgnoreCase))
         {
-            // 末级正是信息1文件夹，取上一级
-            var parent = Path.GetDirectoryName(trimmed);
-            return string.IsNullOrWhiteSpace(parent) ? directory : parent;
+            return directory;
         }
 
-        return directory;
+        return Path.Combine(directory, folder);
     }
 
     /// <summary>
     /// [二开-B] 按「信息1」分组生成 PDF 合并计划。
     /// jobs 与 inputs 必须一一对应（调用方按同一清单顺序构造）。
-    /// 每组输出一个"信息1_合并.pdf"，放在该信息1对应的文件夹内。
-    /// "按纸张大小合并"与本分组互斥时，本方法优先按信息1分组。
+    /// 每组输出一个"信息1_合并.pdf"，放在该信息1对应的文件夹内（空信息1归入「未分组」）。
+    /// 若同时开启"按纸张大小合并"，调用方选择本方法时以信息1分组为准。
     /// </summary>
     public static IReadOnlyList<PdfMergePlan> BuildInfo1MergePlans(
         IReadOnlyList<PlotJob> jobs,
@@ -199,16 +205,12 @@ public static class Info1PathHelper
             throw new InvalidOperationException("没有可合并的 PDF 文件。");
         }
 
-        // 按信息1分组；信息1为空的图纸归入"未分组"，仍可正常合并。
+        // 按信息1分组；信息1为空或「未命名」的图纸归入「未分组」，仍可正常合并。
         var groups = new Dictionary<string, List<PdfMergeInput>>(StringComparer.OrdinalIgnoreCase);
         var groupFirstJob = new Dictionary<string, PlotJob>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < jobs.Count && index < inputs.Count; index++)
         {
-            var info1 = FileNameSanitizer.Clean(ResolveInfo1(jobs[index]));
-            if (string.Equals(info1, "未命名", StringComparison.Ordinal))
-            {
-                info1 = "未分组";
-            }
+            var info1 = ResolveInfo1GroupFolder(jobs[index]);
 
             if (!groups.TryGetValue(info1, out var list))
             {
@@ -229,8 +231,7 @@ public static class Info1PathHelper
             // ApplyInfo1Routing 内部会检测末级文件夹是否已为信息1，不会重复追加。
             var baseDirectory = getBaseOutputDirectory(firstJob);
             var groupDirectory = ApplyInfo1Routing(baseDirectory, firstJob, settings.GroupPdfByInfo1Folder);
-            // [二开-调整] 合并 PDF 放在信息1文件夹的"上一级"目录，而不是信息1文件夹内：
-            // 单张 PDF 仍按信息1子文件夹存放，合并结果统一放回上一级，便于汇总查看。
+            // 合并 PDF 放到对应的信息1文件夹内（与设置提示一致）。
             var mergeDirectory = GetMergeOutputDirectory(groupDirectory, firstJob);
             Directory.CreateDirectory(mergeDirectory);
 
