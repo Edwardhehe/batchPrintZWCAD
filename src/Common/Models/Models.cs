@@ -195,6 +195,12 @@ public sealed class PlotJob
     public bool RequiresCustomPaperRegistration { get; set; }
     /// <summary>本作业打印样式（CTB）；空则使用批打窗体当前选择的样式。</summary>
     public string StyleSheet { get; set; } = "";
+
+    /// <summary>
+    /// 清单行内“打印样式”下拉候选（仅 UI 使用，不参与打印）。
+    /// 默认指向 PlotStyleManager.StyleChoices 共享列表；窗体载入 CTB 后刷新，之后创建的作业自动拿到新列表。
+    /// </summary>
+    public IReadOnlyList<string> StyleOptions { get; set; } = PlotStyleManager.StyleChoices;
     /// <summary>打印区域 4 个实际 WCS 角点，格式 [x0,y0,x1,y1,x2,y2,x3,y3]。null 时用 Min/Max。</summary>
     public double[]? CornerPoints { get; set; }
 

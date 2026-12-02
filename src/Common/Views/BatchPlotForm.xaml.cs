@@ -176,11 +176,14 @@ public sealed partial class BatchPlotForm : Window
                 .Where(value => !string.IsNullOrWhiteSpace(value))
                 .ToList();
             _dwfPlotDevice = FindDwfPlotDevice(devices, dwfInstall.DeviceName);
-            foreach (var style in PlotStyleManager.GetAvailableCtbStyles())
+            var availableStyles = PlotStyleManager.GetAvailableCtbStyles();
+            foreach (var style in availableStyles)
             {
                 _styleCombo.Items.Add(style);
             }
 
+            // 清单行内“打印样式”下拉候选与顶部 CTB 下拉同源。
+            PlotStyleManager.RefreshStyleChoices(availableStyles);
             PlotStyleManager.RestoreSavedStyle(_styleCombo, _settings.LastStyleSheet);
         }
         catch (Exception ex)
@@ -832,6 +835,7 @@ public sealed partial class BatchPlotForm : Window
                                      && _settings.TitleBlockBatchSortMode != TitleBlockSortMode.Spatial;
         _markNotPrintItem.IsEnabled = enabled;
         _deleteItem.IsEnabled = enabled;
+        _changeStyleItem.IsEnabled = enabled && !IsDwgOutput;
         if (!enabled)
         {
             e.Handled = true;
@@ -839,6 +843,39 @@ public sealed partial class BatchPlotForm : Window
     }
 
     private void MoveToFirst_Click(object sender, RoutedEventArgs e) => MoveCurrentJobToFirst();
+
+    private void BatchChangeStyle_Click(object sender, RoutedEventArgs e) => BatchChangeHighlightedStyle();
+
+    /// <summary>右键“批量修改打印样式”：为高亮选中的图纸行统一设置行级 CTB；默认项写回空串表示跟随顶部下拉。</summary>
+    private void BatchChangeHighlightedStyle()
+    {
+        _grid.CommitEdit(DataGridEditingUnit.Row, true);
+        var jobs = GetHighlightedJobs();
+        if (jobs.Count == 0)
+        {
+            System.Windows.MessageBox.Show("没有高亮选中的图纸行。", "批量打印", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var chosen = PlotStyleManager.PromptStyle(
+            this,
+            "批量修改打印样式",
+            $"为选中的 {jobs.Count} 张图纸统一设置打印样式；选“{PlotStyleManager.DefaultStyleOption}”时按顶部 CTB 下拉当前值打印。",
+            jobs[0].StyleSheet);
+        if (chosen == null)
+        {
+            return;
+        }
+
+        foreach (var job in jobs)
+        {
+            job.StyleSheet = chosen;
+        }
+
+        AppendLog("INFO", $"批量修改打印样式：{jobs.Count} 张 → {(string.IsNullOrWhiteSpace(chosen) ? "（跟随全局）" : chosen)}。");
+        // 行内下拉由 DataTemplate 重新生成时刷新；强制刷新当前单元格的显示。
+        _grid.Items.Refresh();
+    }
 
     private void MarkNotPrint_Click(object sender, RoutedEventArgs e) => MarkHighlightedJobsNotPrint();
 
@@ -2250,6 +2287,10 @@ public sealed partial class BatchPlotForm : Window
         {
             control.IsEnabled = plotOutput;
         }
+        // DWG 拆图不走 CTB，行级“打印样式”列与顶部 CTB 下拉一起隐藏。
+        _rowStyleColumn.Visibility = plotOutput
+            ? System.Windows.Visibility.Visible
+            : System.Windows.Visibility.Collapsed;
         _styleSettingsButton.IsEnabled = plotOutput && _styleCombo.SelectedIndex >= 0;
         _mergePdfCheckBox.IsEnabled = IsPdfOutput;
         _plotSignatureCheckBox.IsEnabled = IsPdfOutput;
@@ -3028,6 +3069,23 @@ public sealed class RowIndexConverter : IValueConverter
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotSupportedException();
+}
+
+/// <summary>
+/// 行级打印样式下拉绑定转换：空 StyleSheet 显示为“（跟随全局）”，选中默认项时写回空串。
+/// 通用打印与图框打印的“打印样式”列共用。
+/// </summary>
+public sealed class StyleChoiceConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => string.IsNullOrWhiteSpace(value as string)
+            ? PlotStyleManager.DefaultStyleOption
+            : value!;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => string.Equals(value as string, PlotStyleManager.DefaultStyleOption, StringComparison.Ordinal)
+            ? ""
+            : value as string ?? "";
 }
 
 /// <summary>

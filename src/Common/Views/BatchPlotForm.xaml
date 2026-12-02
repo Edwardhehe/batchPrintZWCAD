@@ -19,6 +19,7 @@
             </ResourceDictionary.MergedDictionaries>
             <local:RowIndexConverter x:Key="RowIndexConverter" />
             <local:DuplicateBrushConverter x:Key="DuplicateBrushConverter" />
+            <local:StyleChoiceConverter x:Key="StyleChoiceConverter" />
         </ResourceDictionary>
     </Window.Resources>
 
@@ -236,6 +237,16 @@
                 </DataGridTextColumn>
                 <DataGridTextColumn Header="图幅" Binding="{Binding PaperName}" Width="82" IsReadOnly="True" />
                 <DataGridTextColumn Header="比例" Binding="{Binding ScaleText}" Width="82" IsReadOnly="True" />
+                <DataGridTemplateColumn x:Name="_rowStyleColumn" Header="打印样式" Width="140" MinWidth="110">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <ComboBox ItemsSource="{Binding StyleOptions}"
+                                      SelectedItem="{Binding StyleSheet, Converter={StaticResource StyleChoiceConverter}, UpdateSourceTrigger=PropertyChanged}"
+                                      VerticalAlignment="Center"
+                                      ToolTip="为本张图单独选择 CTB 打印样式；选“（跟随全局）”时使用顶部 CTB 下拉当前选中的样式。多文件批打加入的图纸显示扫描窗口为该文件选择的样式。" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="日期" Binding="{Binding Date}" Width="90" IsReadOnly="True" />
                 <DataGridTextColumn Header="版次" Binding="{Binding Revision}" Width="70" IsReadOnly="True" />
                 <DataGridTextColumn Header="设计阶段" Binding="{Binding Phase}" Width="90" IsReadOnly="True" />
@@ -243,6 +254,7 @@
             <DataGrid.ContextMenu>
                 <ContextMenu>
                     <MenuItem x:Name="_moveToFirstItem" Header="移到第一个" Click="MoveToFirst_Click" />
+                    <MenuItem x:Name="_changeStyleItem" Header="批量修改打印样式..." Click="BatchChangeStyle_Click" />
                     <MenuItem x:Name="_markNotPrintItem" Header="不打印" Click="MarkNotPrint_Click" />
                     <MenuItem x:Name="_deleteItem" Header="删除" Click="DeleteHighlighted_Click" />
                 </ContextMenu>

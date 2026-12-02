@@ -17,6 +17,7 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="WpfUi.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <local:StyleChoiceConverter x:Key="StyleChoiceConverter" />
         </ResourceDictionary>
     </Window.Resources>
 
@@ -264,10 +265,21 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
+                <DataGridTemplateColumn x:Name="_rowStyleColumn" Header="打印样式" Width="150" MinWidth="110">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <ComboBox ItemsSource="{Binding StyleOptions}"
+                                      SelectedItem="{Binding StyleChoice, Converter={StaticResource StyleChoiceConverter}, UpdateSourceTrigger=PropertyChanged}"
+                                      VerticalAlignment="Center"
+                                      ToolTip="为本张图单独选择 CTB 打印样式；选“（跟随全局）”时使用顶部 CTB 下拉当前选中的样式。多文件批打加入的图纸显示扫描窗口为该文件选择的样式。" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
             </DataGrid.Columns>
             <DataGrid.ContextMenu>
                 <ContextMenu>
                     <MenuItem x:Name="_changePaperItem" Header="批量修改纸张..." Click="BatchChangePaper_Click" />
+                    <MenuItem x:Name="_changeStyleItem" Header="批量修改打印样式..." Click="BatchChangeStyle_Click" />
                     <Separator />
                     <MenuItem x:Name="_markNotPrintItem" Header="不打印" Click="MarkNotPrint_Click" />
                     <MenuItem x:Name="_deleteItem" Header="删除" Click="DeleteHighlighted_Click" />

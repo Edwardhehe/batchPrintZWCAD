@@ -110,6 +110,26 @@ public sealed partial class RectangleBatchPlotForm : Window
 
         public string Scale { get; private set; } = "";
 
+        /// <summary>行级打印样式（CTB）；空串表示跟随顶部 CTB 下拉当前值，界面显示为“（跟随全局）”。</summary>
+        public string StyleChoice
+        {
+            get => Job.StyleSheet ?? "";
+            set
+            {
+                value ??= "";
+                if (string.Equals(Job.StyleSheet, value, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                Job.StyleSheet = value;
+                OnPropertyChanged(nameof(StyleChoice));
+            }
+        }
+
+        /// <summary>行内“打印样式”下拉候选，与顶部 CTB 下拉同源。</summary>
+        public IReadOnlyList<string> StyleOptions => PlotStyleManager.StyleChoices;
+
         /// <summary>编号列显示文本（1 基，随视图顺序刷新）。</summary>
         public string Number { get; private set; } = "";
 
@@ -560,6 +580,7 @@ public sealed partial class RectangleBatchPlotForm : Window
     {
         // 候选完全一致，或均可按同一套长宽比图幅名解释时，允许批量改纸。
         _changePaperItem.IsEnabled = CanBatchChangePaper(HighlightedRows());
+        _changeStyleItem.IsEnabled = HighlightedRows().Count > 0 && !IsDwgOutput;
     }
 
     private void PrintCheck_Click(object sender, RoutedEventArgs e)
@@ -681,6 +702,8 @@ public sealed partial class RectangleBatchPlotForm : Window
     }
 
     private void BatchChangePaper_Click(object sender, RoutedEventArgs e) => BatchChangeHighlightedPaper();
+
+    private void BatchChangeStyle_Click(object sender, RoutedEventArgs e) => BatchChangeHighlightedStyle();
 
     private void MarkNotPrint_Click(object sender, RoutedEventArgs e) => MarkHighlightedNotPrint();
 
@@ -1767,6 +1790,39 @@ public sealed partial class RectangleBatchPlotForm : Window
             MessageBoxImage.Information);
     }
 
+    /// <summary>
+    /// 右键“批量修改打印样式”：为高亮选中的矩形框统一设置行级 CTB；
+    /// 选默认项写回空串，打印时仍按顶部 CTB 下拉当前值解析。
+    /// </summary>
+    private void BatchChangeHighlightedStyle()
+    {
+        _grid.CommitEdit(DataGridEditingUnit.Row, true);
+        var rows = HighlightedRows();
+        if (rows.Count == 0)
+        {
+            MessageBox.Show("没有高亮选中的矩形框。", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var chosen = PlotStyleManager.PromptStyle(
+            null,
+            "批量修改打印样式",
+            $"为选中的 {rows.Count} 个矩形框统一设置打印样式；选“{PlotStyleManager.DefaultStyleOption}”时按顶部 CTB 下拉当前值打印。",
+            rows[0].Job.StyleSheet);
+        CadWindowFocus.RestoreDialog(this);
+        if (chosen == null)
+        {
+            return;
+        }
+
+        foreach (var row in rows)
+        {
+            row.StyleChoice = chosen;
+        }
+
+        _status.Text = $"已为 {rows.Count} 个矩形框设置打印样式：{(string.IsNullOrWhiteSpace(chosen) ? "（跟随全局）" : chosen)}";
+    }
+
     /// <summary>候选列表完全一致时：直接套用同一条纸张检测结果。</summary>
 
     /// <summary>
@@ -2612,10 +2668,13 @@ public sealed partial class RectangleBatchPlotForm : Window
             "DWF6 ePlot.pc5",
             "ZWPLOT_DWF.pc5",
             "M_DWF.pc5");
-        foreach (var style in PlotStyleManager.GetAvailableCtbStyles())
+        var availableStyles = PlotStyleManager.GetAvailableCtbStyles();
+        foreach (var style in availableStyles)
         {
             _style.Items.Add(style);
         }
+        // 清单行内“打印样式”下拉候选与顶部 CTB 下拉同源。
+        PlotStyleManager.RefreshStyleChoices(availableStyles);
         PlotStyleManager.RestoreSavedStyle(_style, _settings.LastStyleSheet);
         // 上次样式在当前 CAD 不可用时已回退；仅当记忆值确有变化时写回设置，避免下次仍记住失效 CTB，
         // 也避免每次打开窗口都写设置文件（被占用时曾导致窗口构造崩溃）。
@@ -2940,6 +2999,10 @@ public sealed partial class RectangleBatchPlotForm : Window
 
         var plotOutput = !IsDwgOutput;
         _style.IsEnabled = plotOutput;
+        // DWG 拆图不走 CTB，行级“打印样式”列与顶部 CTB 下拉一起隐藏。
+        _rowStyleColumn.Visibility = plotOutput
+            ? System.Windows.Visibility.Visible
+            : System.Windows.Visibility.Collapsed;
         _styleSettingsButton.IsEnabled = plotOutput && _style.SelectedIndex >= 0;
         _leaveMargin.IsEnabled = SupportsLeaveMargin;
         _marginInput.IsEnabled = SupportsLeaveMargin && _leaveMargin.IsChecked == true;
