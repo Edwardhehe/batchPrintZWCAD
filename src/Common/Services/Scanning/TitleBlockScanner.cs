@@ -353,7 +353,10 @@ public static class TitleBlockScanner
 
         // 图框库记录可能是“块名+可见性名”，图纸上块参照名通常只是外层块名；
         // 先用库名分段过滤无关块，再读取完整身份名，避免对全图块做嵌套递归。
-        if (!libraryIndex.IsPotentialTitleBlock(blockName))
+        // 外部参照（含覆盖）本身的名字通常不在库里，图框块在参照内部：不能在这里早退，
+        // 否则参照里的图框永远扫不到；改为放行到下面的嵌套匹配。
+        var isExternalReference = IsExternalReferenceDefinition(tr, blockRef);
+        if (!libraryIndex.IsPotentialTitleBlock(blockName) && !isExternalReference && !BindBlockName.HasBindPrefix(blockName))
         {
             return null;
         }
@@ -378,7 +381,11 @@ public static class TitleBlockScanner
         // 嵌套匹配时需记录从内层块定义到外层块定义空间的累积变换，用于后续 region 坐标对齐。
         Matrix3d nestedToOuter = Matrix3d.Identity;
         bool isNestedMatch = false;
-        if (definition == null && libraryIndex.ShouldAttemptNestedMatch(blockName))
+        // 嵌套匹配：旧版「外层+内层」复合名，以及外部参照 / 绑定块（内层块名可能带 $n$ 前缀）。
+        if (definition == null
+            && (libraryIndex.ShouldAttemptNestedMatch(blockName)
+                || isExternalReference
+                || BindBlockName.HasBindPrefix(blockName)))
         {
             definition = ResolveNestedLibraryMatch(
                 tr,
@@ -412,6 +419,11 @@ public static class TitleBlockScanner
 
         if (definition == null)
         {
+            if (isExternalReference || BindBlockName.HasBindPrefix(blockName))
+            {
+                RecordUnmatchedReference(sourceName, spaceName, blockName);
+            }
+
             return null;
         }
 
@@ -1418,6 +1430,55 @@ public static class TitleBlockScanner
     /// <summary>
     /// 图框库名称索引：支持“块名+可见性名”身份匹配，并过滤与库无关的块参照。
     /// </summary>
+    /// <summary>块参照所在定义是否为外部参照或覆盖参照。</summary>
+    private static bool IsExternalReferenceDefinition(Transaction tr, BlockReference blockRef)
+    {
+        try
+        {
+            var definitionId = blockRef.BlockTableRecord;
+            if (definitionId.IsNull)
+            {
+                return false;
+            }
+
+            var definition = (BlockTableRecord)tr.GetObject(definitionId, OpenMode.ForRead);
+            return definition.IsFromExternalReference || definition.IsFromOverlayReference;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static readonly object UnmatchedReferenceSync = new();
+    private static readonly List<string> UnmatchedReferences = new();
+
+    /// <summary>
+    /// 外部参照 / 绑定块在库中找不到对应图框时记录一条说明，供扫描结束后在状态栏提示，
+    /// 避免清单变少却看不出原因（不依赖「生成打印日志」开关）。
+    /// </summary>
+    private static void RecordUnmatchedReference(string sourceName, string spaceName, string blockName)
+    {
+        var note = $"{Path.GetFileName(sourceName)} / {spaceName}：参照或绑定块「{blockName}」内未找到图框库中的图框";
+        lock (UnmatchedReferenceSync)
+        {
+            if (!UnmatchedReferences.Contains(note))
+            {
+                UnmatchedReferences.Add(note);
+            }
+        }
+    }
+
+    /// <summary>取出并清空最近一次（批）扫描记录的「参照/绑定块未命中」说明。</summary>
+    internal static List<string> DrainUnmatchedReferenceNotes()
+    {
+        lock (UnmatchedReferenceSync)
+        {
+            var copy = new List<string>(UnmatchedReferences);
+            UnmatchedReferences.Clear();
+            return copy;
+        }
+    }
     private sealed class TitleBlockLibraryIndex
     {
         private readonly Dictionary<string, TitleBlockDefinition> _byName;
@@ -1468,7 +1529,15 @@ public static class TitleBlockScanner
                 return false;
             }
 
-            return _blockNameFilter.Contains(blockName);
+            if (_blockNameFilter.Contains(blockName))
+            {
+                return true;
+            }
+
+            // 绑定后的依赖块名「参照名$n$原名」：按去掉前缀的原名再判一次。
+            var stripped = BindBlockName.StripBindPrefix(blockName);
+            return !string.Equals(stripped, blockName, StringComparison.Ordinal)
+                && _blockNameFilter.Contains(stripped);
         }
 
         /// <summary>仅对库中存在“外层+…”复合名的外层块尝试嵌套匹配。</summary>
@@ -1484,7 +1553,20 @@ public static class TitleBlockScanner
                 return null;
             }
 
-            return _byName.TryGetValue(name, out var definition) ? definition : null;
+            if (_byName.TryGetValue(name, out var definition))
+            {
+                return definition;
+            }
+
+            // 精确名未命中时，再按去掉绑定前缀「参照名$n$」后的原名查库。
+            var stripped = BindBlockName.StripBindPrefix(name);
+            if (!string.Equals(stripped, name, StringComparison.Ordinal)
+                && _byName.TryGetValue(stripped, out definition))
+            {
+                return definition;
+            }
+
+            return null;
         }
     }
 

@@ -365,6 +365,53 @@ public sealed partial class TitleBlockLibraryManagerForm : Window
             }
         }
 
+#if AUTOCAD
+        // AutoCAD：与「新增」一致，窗体保持可见时再用 StartUserInteraction 让出 CAD 输入，不先 Hide（#28）。
+        var doc = CadApp.DocumentManager.MdiActiveDocument;
+        EditorUserInteraction? ui = null;
+        try
+        {
+            if (doc != null)
+            {
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero)
+                {
+                    try
+                    {
+                        ui = doc.Editor.StartUserInteraction(hwnd);
+                    }
+                    catch (System.Exception ex)
+                    {
+                        System.Windows.MessageBox.Show(
+                            "无法切换到 CAD 图面进行编辑，请关闭其它正在进行的命令后重试。\n" + ex.Message,
+                            Title,
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
+                }
+            }
+
+            if (BatchPlotCommands.EditTitleBlockFromLibrary(row.BlockName))
+            {
+                LibraryChanged = true;
+                LoadRows();
+            }
+        }
+        finally
+        {
+            ui?.End();
+            if (Visibility != System.Windows.Visibility.Visible)
+            {
+                CadWindowFocus.RestoreDialog(this);
+            }
+            else
+            {
+                Activate();
+            }
+        }
+#else
+        // ZWCAD：保持 Hide → 编辑 → Restore。
         CadWindowFocus.HideForCadInput(this);
         try
         {
@@ -378,6 +425,7 @@ public sealed partial class TitleBlockLibraryManagerForm : Window
         {
             CadWindowFocus.RestoreDialog(this);
         }
+#endif
     }
 
     private void RefreshPresentBlocks()

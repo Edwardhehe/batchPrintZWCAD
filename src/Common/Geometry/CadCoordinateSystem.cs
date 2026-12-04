@@ -140,7 +140,8 @@ public sealed class CadSelectionWindow
     /// <summary>
     /// 多文件/侧载扫描往往拿不到当时的 UCS。若模型图框 CornerPoints 相对 WCS 已旋转，
     /// 则从图框底边/左边反推局部坐标系，供出图前 ViewTwist 对齐（与单张 UCS→DCS 同效）。
-    /// 已是 UCS 任务、图纸空间、DCS 窗口或近似正交于 WCS 时跳过。
+    /// 已是 UCS 任务、图纸空间、DCS 窗口或局部 X 近似平行于世界 X 轴（0°/180°）时跳过。
+    /// 图纸空间的图框朝向不写入 UCS 元数据（避免影响排序/窗口），由 <see cref="GetFrameQuarterTurnCcw"/> 单独读取。
     /// </summary>
     public static void EnsureModelFrameOrientation(PlotJob job)
     {
@@ -167,8 +168,9 @@ public sealed class CadSelectionWindow
 
         var xAxis = xVec.GetNormal();
         var yAxis = yVec.GetNormal();
-        // 与世界轴近似平行时无需扭转视图，避免无意义地改写任务坐标系。
-        if (Math.Min(Math.Abs(xAxis.X), Math.Abs(xAxis.Y)) < 1e-4)
+        // 图框局部 X 与世界 X 轴近似平行（0°/180°）时无需扭转视图，避免无意义地改写任务坐标系。
+        // 注意不能用 Min(|x|,|y|)：局部 X 指向世界 ±Y（恰好 90°/270°）时 |x| 也为 0，会被误判为已对齐。
+        if (Math.Abs(xAxis.Y) < 1e-4)
         {
             return;
         }
@@ -196,7 +198,29 @@ public sealed class CadSelectionWindow
         job.UcsMaxY = Math.Abs(yVec.Length);
     }
 
-        public static Matrix3d GetJobUcsToWorld(PlotJob job)
+    /// <summary>
+    /// 图框局部 X 轴（c0 左下 → c1 右下）相对 WCS X 轴的旋转角，量化为 0/90/180/270（逆时针为正）。
+    /// 无四角或退化时返回 0。只读，不改任务。
+    /// </summary>
+    public static int GetFrameQuarterTurnCcw(PlotJob job)
+    {
+        if (job?.CornerPoints is not { Length: >= 8 } corners)
+        {
+            return 0;
+        }
+
+        var dx = corners[2] - corners[0];
+        var dy = corners[3] - corners[1];
+        if (Math.Sqrt(dx * dx + dy * dy) <= 1e-9)
+        {
+            return 0;
+        }
+
+        var degrees = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+        return QuarterRotation.Normalize(degrees);
+    }
+
+    public static Matrix3d GetJobUcsToWorld(PlotJob job)
     {
         var xAxis = new Vector3d(job.UcsXAxisX, job.UcsXAxisY, job.UcsXAxisZ);
         var yAxis = new Vector3d(job.UcsYAxisX, job.UcsYAxisY, job.UcsYAxisZ);

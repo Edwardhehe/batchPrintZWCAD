@@ -33,7 +33,7 @@ public static class DwgBatchFilePicker
 
         if (dialog == null)
         {
-            return PickWithSystemDialog(title);
+            return PickWithSystemDialog(title, ownerHandle);
         }
 
         var events = new DwgBatchFilePickerEvents(dialog, title);
@@ -43,7 +43,7 @@ public static class DwgBatchFilePicker
             if (adviseHr < 0)
             {
                 LogFailure($"Advise failed HRESULT=0x{adviseHr:X8}");
-                return PickWithSystemDialog(title);
+                return PickWithSystemDialog(title, ownerHandle);
             }
 
             int hr;
@@ -90,6 +90,22 @@ public static class DwgBatchFilePicker
         }
     }
 
+    private static Window? TryGetOwnerWindow(IntPtr ownerHandle)
+    {
+        if (ownerHandle == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            return System.Windows.Interop.HwndSource.FromHwnd(ownerHandle)?.RootVisual as Window;
+        }
+        catch
+        {
+            return null;
+        }
+    }
     internal static void LogFailure(string where, Exception? ex = null)
     {
         var msg = ex == null
@@ -220,7 +236,7 @@ public static class DwgBatchFilePicker
     }
 
     /// <summary>自定义对话框创建失败时退回普通文件多选框，保证多文件批打始终可用。</summary>
-    private static DwgBatchPickResult? PickWithSystemDialog(string title)
+    private static DwgBatchPickResult? PickWithSystemDialog(string title, IntPtr ownerHandle)
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
@@ -229,7 +245,10 @@ public static class DwgBatchFilePicker
             Title = title
         };
 
-        if (dialog.ShowDialog() != true)
+        // 兜底对话框也挂到批打窗下面，避免无属主时被后面的批打窗盖住。
+        var owner = TryGetOwnerWindow(ownerHandle);
+        var accepted = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+        if (accepted != true)
         {
             return null;
         }
@@ -288,6 +307,8 @@ internal sealed class DwgBatchFilePickerEvents : IFileDialogEvents, IFileDialogC
 
     private readonly IFileOpenDialog _dialog;
     private readonly string _title;
+    private IntPtr _foregroundHook;
+    private WinEventProc? _foregroundProc;
     private bool _folderPicked;
     private bool _subclassInstalled;
     private IntPtr _dialogHwnd;
@@ -299,6 +320,88 @@ internal sealed class DwgBatchFilePickerEvents : IFileDialogEvents, IFileDialogC
     {
         _dialog = dialog;
         _title = title;
+        InstallForegroundHook();
+    }
+
+    private const uint EventSystemForeground = 0x0003;
+    private const uint WineventOutofcontext = 0x0000;
+    private const uint SwpNosize = 0x0001;
+    private const uint SwpNomove = 0x0002;
+    private const uint SwpNoactivate = 0x0010;
+    private static readonly IntPtr HwndTop = IntPtr.Zero;
+
+    internal delegate void WinEventProc(
+        IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+
+    /// <summary>
+    /// 选择框打开期间，若同一进程的其它窗口（批打窗 / CAD）被点到前台并盖住选择框，
+    /// 把选择框重新提到 Z 序顶部（不抢键盘焦点，OBJID_WINDOW 以外的事件忽略）。
+    /// </summary>
+    private void InstallForegroundHook()
+    {
+        try
+        {
+            _foregroundProc = OnForegroundChanged;
+            _foregroundHook = SetWinEventHook(
+                EventSystemForeground, EventSystemForeground, IntPtr.Zero, _foregroundProc, 0, 0, WineventOutofcontext);
+        }
+        catch (Exception ex)
+        {
+            DwgBatchFilePicker.LogFailure("InstallForegroundHook", ex);
+        }
+    }
+
+    private void UninstallForegroundHook()
+    {
+        try
+        {
+            if (_foregroundHook != IntPtr.Zero)
+            {
+                UnhookWinEvent(_foregroundHook);
+            }
+        }
+        catch (Exception ex)
+        {
+            DwgBatchFilePicker.LogFailure("UninstallForegroundHook", ex);
+        }
+        finally
+        {
+            _foregroundHook = IntPtr.Zero;
+            _foregroundProc = null;
+        }
+    }
+
+    private void OnForegroundChanged(
+        IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+    {
+        try
+        {
+            const int ObjidWindow = 0;
+            if (eventType != EventSystemForeground || idObject != ObjidWindow || hwnd == IntPtr.Zero)
+            {
+                return;
+            }
+
+            var dialogHwnd = _dialogHwnd != IntPtr.Zero ? _dialogHwnd : FindDialogWindow();
+            if (dialogHwnd == IntPtr.Zero || hwnd == dialogHwnd || IsChild(dialogHwnd, hwnd))
+            {
+                return;
+            }
+
+            GetWindowThreadProcessId(hwnd, out var processId);
+            if (processId != (uint)System.Diagnostics.Process.GetCurrentProcess().Id)
+            {
+                return;
+            }
+
+            _dialogHwnd = dialogHwnd;
+            // 只调 Z 序，不激活：保持对话框在同一进程其它窗口之上。
+            SetWindowPos(dialogHwnd, HwndTop, 0, 0, 0, 0, SwpNomove | SwpNosize | SwpNoactivate);
+        }
+        catch (Exception ex)
+        {
+            DwgBatchFilePicker.LogFailure("OnForegroundChanged", ex);
+        }
     }
 
     public bool FolderChosen { get; private set; }
@@ -308,6 +411,7 @@ internal sealed class DwgBatchFilePickerEvents : IFileDialogEvents, IFileDialogC
     /// <summary>Show 结束后恢复原 WndProc，避免窗口被销毁后仍挂着托管委托。</summary>
     public void Detach()
     {
+        UninstallForegroundHook();
         UninstallSubclass();
     }
 
@@ -695,6 +799,24 @@ internal sealed class DwgBatchFilePickerEvents : IFileDialogEvents, IFileDialogC
 
     [DllImport("user32.dll")]
     private static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWinEventHook(
+        uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventProc lpfnWinEventProc,
+        uint idProcess, uint idThread, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 }
 
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

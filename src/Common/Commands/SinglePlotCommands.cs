@@ -243,11 +243,12 @@ public sealed partial class BatchPlotCommands
             else
             {
                 SaveLastPlotOptions(settings, deviceName, styleSheet);
+                StampSkipNotices.Reset();
                 PlotterService.Plot(job, deviceName, styleSheet, doc, settings);
                 editor.WriteMessage($"\n单张打印完成: {outputPath}");
                 RevealFileInExplorer(outputPath);
                 MessageBox.Show(
-                    $"单张打印完成。\n纸张: {paper.PaperName} {paper.PaperWidthMm:0.##} x {paper.PaperHeightMm:0.##} mm\n文件: {outputPath}",
+                    $"单张打印完成。\n纸张: {paper.PaperName} {paper.PaperWidthMm:0.##} x {paper.PaperHeightMm:0.##} mm\n文件: {outputPath}" + StampSkipNotices.BuildSummaryText(),
                     "单张打印",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);

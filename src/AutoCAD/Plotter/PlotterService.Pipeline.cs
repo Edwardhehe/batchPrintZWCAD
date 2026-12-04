@@ -67,6 +67,7 @@ public static partial class PlotterService
                 settings.HideFrameBoundaryWhenPlotting,
                 settings.PlotTransparency);
             ObjectLineweightPlotStyle.LogEffective(plot.Settings, styleChoice, job, "");
+            job.AppliedPlotRotationCcwDegrees = ToCcwDegrees(plot.Rotation);
 
             PrepareOutputFile(job.OutputPath);
             RunPlot(plot.Info, documentName, job.OutputPath, job.DrawingNumber);
@@ -120,7 +121,7 @@ public static partial class PlotterService
         media.FromCachedCatalog = usedCachedCatalog;
         var errors = new List<string>();
 
-        var preferredRotation = ResolvePlotRotation(deviceName, media.PreferredRotation, job, window);
+        var preferredRotation = AdjustPaperSpaceRotationForFrame(ResolvePlotRotation(deviceName, media.PreferredRotation, job, window), job);
         foreach (var rotation in RotationOrder(preferredRotation))
         {
             var settings = new PlotSettings(layout.ModelType);

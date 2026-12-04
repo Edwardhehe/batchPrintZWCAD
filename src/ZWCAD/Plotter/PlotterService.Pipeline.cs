@@ -88,7 +88,9 @@ public static partial class PlotterService
             validator.SetPlotType(plotSettings, ZwSoft.ZwCAD.DatabaseServices.PlotType.Window);
             ConfigurePlotScale(validator, plotSettings, plotWindow, job, settings.HideFrameBoundaryWhenPlotting);
             validator.SetPlotCentered(plotSettings, true);
-            validator.SetPlotRotation(plotSettings, DetectRotation(media, job, plotWindow, deviceName));
+            var plotRotation = AdjustPaperSpaceRotationForFrame(DetectRotation(media, job, plotWindow, deviceName), job);
+            validator.SetPlotRotation(plotSettings, plotRotation);
+            job.AppliedPlotRotationCcwDegrees = ToCcwDegrees(plotRotation);
             if (settings.HideFrameBoundaryWhenPlotting)
             {
                 TryApplyHiddenFrameWindow(validator, plotSettings, plotWindow, job);
@@ -287,7 +289,9 @@ public static partial class PlotterService
             validator.SetPlotType(plotSettings, ZwSoft.ZwCAD.DatabaseServices.PlotType.Window);
             ConfigurePlotScale(validator, plotSettings, plotWindow, job, singleSettings.HideFrameBoundaryWhenPlotting);
             validator.SetPlotCentered(plotSettings, true);
-            validator.SetPlotRotation(plotSettings, DetectRotation(media, job, plotWindow, deviceName));
+            var plotRotation = AdjustPaperSpaceRotationForFrame(DetectRotation(media, job, plotWindow, deviceName), job);
+            validator.SetPlotRotation(plotSettings, plotRotation);
+            job.AppliedPlotRotationCcwDegrees = ToCcwDegrees(plotRotation);
             if (singleSettings.HideFrameBoundaryWhenPlotting)
             {
                 TryApplyHiddenFrameWindow(validator, plotSettings, plotWindow, job);

@@ -212,6 +212,14 @@ public sealed class PlotJob
 
     /// <summary>图框内容在 WCS 中的原始旋转角（0~360）。当前扫描器尚未填充，默认为 0。</summary>
     public double ContentRotationDegreesRaw { get; set; }
+
+    /// <summary>
+    /// 本次出图实际写入的出图旋转（PlotRotation，逆时针为正，0/90/180/270）。仅运行期使用，供盖章锚点跟随图框局部右下角。
+    /// </summary>
+    public int AppliedPlotRotationCcwDegrees { get; set; }
+
+    /// <summary>出图前是否已按任务 UCS（图框局部 X 或扫描时 UCS）扭转视图，使该 X 轴在显示坐标中水平向右。</summary>
+    public bool PlotViewAlignedToJobUcs { get; set; }
 }
 
 public enum TitleBlockScanScope

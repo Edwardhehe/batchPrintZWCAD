@@ -2356,6 +2356,7 @@ public sealed partial class RectangleBatchPlotForm : Window
 
             // 汇总本批所有任意加长尺寸后只更新一次实际 PMP，再进入连续打印。
             CustomPaperBatchPreparer.Prepare(selected, device);
+            StampSkipNotices.Reset();
             var results = PdfRasterExport.PlotMany(
                 selected, device, SelectedStyle(), _document, _settings,
                 beforeJob: job =>
@@ -2434,11 +2435,12 @@ public sealed partial class RectangleBatchPlotForm : Window
             var printLogPath = SavePrintLog();
             var printLogText = BuildLogText(printLogPath);
             CloseProgressUi();
+            var stampNoticeText = StampSkipNotices.BuildSummaryText();
             MessageBox.Show(
                 this,
-                mergePdf
+                (mergePdf
                     ? $"打印并合并完成，共 {selected.Count} 张，生成 {mergedOutputPaths.Count} 个 PDF。\n{string.Join("\n", mergedOutputPaths)}{printLogText}"
-                    : $"打印完成，共 {selected.Count} 张。\n{directory}{printLogText}",
+                    : $"打印完成，共 {selected.Count} 张。\n{directory}{printLogText}") + stampNoticeText,
                 Title,
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -2459,7 +2461,7 @@ public sealed partial class RectangleBatchPlotForm : Window
             AppendPrintLog("INFO", $"用户取消打印；已开始={completed}/{selected.Count}");
             var printLogPath = SavePrintLog();
             CloseProgressUi();
-            MessageBox.Show(this, $"打印已停止。\n已完成 {completed} / {selected.Count} 张。{BuildLogText(printLogPath)}", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, $"打印已停止。\n已完成 {completed} / {selected.Count} 张。{BuildLogText(printLogPath)}" + StampSkipNotices.BuildSummaryText(), Title, MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {

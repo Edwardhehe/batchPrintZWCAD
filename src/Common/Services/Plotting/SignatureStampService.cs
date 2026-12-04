@@ -46,12 +46,14 @@ public static class SignatureStampService
         if (!PdfAutoRotateService.IsPdfPath(job.OutputPath))
         {
             PluginLog.Timing($"[签章] 输出不是 PDF（{job.OutputPath}），跳过盖章");
+            StampSkipNotices.Add(job, "输出不是 PDF，未盖章");
             return;
         }
 
         if (!File.Exists(job.OutputPath))
         {
             PluginLog.Timing($"[签章] 输出 PDF 不存在（{job.OutputPath}），跳过盖章");
+            StampSkipNotices.Add(job, "输出 PDF 不存在，未盖章");
             return;
         }
 
@@ -59,6 +61,7 @@ public static class SignatureStampService
         if (definition == null)
         {
             PluginLog.Timing($"[签章] 图框「{job.BlockName}」不在图框库，跳过盖章");
+            StampSkipNotices.Add(job, $"图框「{job.BlockName}」不在图框库，未盖章");
             return;
         }
 
@@ -82,10 +85,15 @@ public static class SignatureStampService
             if (placements.Count == 0)
             {
                 PluginLog.Timing($"[签章] 图框「{definition.BlockName}」没有有效签章/二维码，跳过");
+                StampSkipNotices.Add(job, $"图框「{definition.BlockName}」没有有效签章/二维码，未盖章");
                 return;
             }
 
-            var applied = PdfStampService.TryApply(job.OutputPath, placements, out var message);
+            var applied = PdfStampService.TryApply(job.OutputPath, placements, job, out var message);
+            if (!applied)
+            {
+                StampSkipNotices.Add(job, string.IsNullOrWhiteSpace(message) ? "PDF 盖章未成功" : message);
+            }
             PluginLog.Timing(
                 $"[签章] {Path.GetFileName(job.OutputPath)} 图框={definition.BlockName} "
                 + $"贴图={string.Join("/", placements.Select(p => p.SlotName))} → {(applied ? "成功" : "未盖章")} {message}");
@@ -94,6 +102,7 @@ public static class SignatureStampService
         {
             // 签章失败不得打断已出好的 PDF / 整批打印。
             PluginLog.Error("签章", "盖章过程出错，已跳过且不影响出图：" + ex.Message, ex);
+            StampSkipNotices.Add(job, "盖章过程出错：" + ex.Message);
         }
         finally
         {
@@ -115,6 +124,7 @@ public static class SignatureStampService
         if (slots == null || slots.Count == 0)
         {
             PluginLog.Timing($"[签章] 图框「{definition.BlockName}」未配置签章槽位，跳过盖章");
+            StampSkipNotices.Add(null, $"图框「{definition.BlockName}」未配置签章槽位");
             return;
         }
 
@@ -126,12 +136,14 @@ public static class SignatureStampService
         catch (Exception ex)
         {
             PluginLog.Error("签章", "读取签名库失败，跳过盖章：" + ex.Message, ex);
+            StampSkipNotices.Add(null, "读取签名库失败：" + ex.Message);
             return;
         }
 
         if (library.Items.Count == 0)
         {
             PluginLog.Timing("[签章] 签名库为空，跳过");
+            StampSkipNotices.Add(null, "签名库为空");
             return;
         }
 
@@ -162,6 +174,7 @@ public static class SignatureStampService
         foreach (var warning in warnings)
         {
             PluginLog.Timing("[签章] " + warning);
+            StampSkipNotices.Add(null, warning);
         }
 
         placements.AddRange(built);
@@ -183,6 +196,7 @@ public static class SignatureStampService
         if (codes == null || codes.Count == 0)
         {
             PluginLog.Timing($"[二维码] 图框「{definition.BlockName}」未配置二维码位置，跳过");
+            StampSkipNotices.Add(job, $"图框「{definition.BlockName}」未配置二维码位置");
             return "";
         }
 
@@ -206,6 +220,7 @@ public static class SignatureStampService
             if (!code.IsConfigured())
             {
                 PluginLog.Timing($"[二维码] 位置「{label}」尺寸无效（宽或高为 0），已跳过");
+                StampSkipNotices.Add(job, $"二维码位置「{label}」尺寸无效（宽或高为 0）");
                 continue;
             }
 
@@ -219,6 +234,7 @@ public static class SignatureStampService
                     out var error))
             {
                 PluginLog.Timing($"[二维码] 位置「{label}」未生成：{error}");
+                StampSkipNotices.Add(job, $"二维码位置「{label}」未生成：{error}");
                 continue;
             }
 
@@ -244,6 +260,7 @@ public static class SignatureStampService
             {
                 // 临时目录写不进去（磁盘满 / 权限）只影响这一个位置，不拖垮整批。
                 PluginLog.Timing($"[二维码] 位置「{label}」写临时文件失败：{ex.Message}");
+                StampSkipNotices.Add(job, $"二维码位置「{label}」写临时文件失败：{ex.Message}");
                 continue;
             }
 
@@ -322,6 +339,7 @@ public static class SignatureStampService
         catch (Exception ex)
         {
             PluginLog.Error("签章", "读取图框库失败，跳过盖章：" + ex.Message, ex);
+            StampSkipNotices.Add(null, "读取图框库失败，未盖章：" + ex.Message);
             return null;
         }
 

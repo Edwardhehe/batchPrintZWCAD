@@ -257,6 +257,7 @@ public sealed partial class BatchPlotForm : Window
         SortAndRefreshOutputPaths(scannedJobs);
         ScheduleSequenceOverlayForCurrentJobs();
         AppendLog("INFO", $"扫描当前图完成，识别 {_jobs.Count} 张。");
+        ShowUnmatchedReferenceNotes();
     }
 
     /// <summary>
@@ -304,7 +305,12 @@ public sealed partial class BatchPlotForm : Window
                     _settings.PaperMatchToleranceMm);
                 if (scannedJobs.Count == 0)
                 {
-                    System.Windows.MessageBox.Show("选中对象中未识别到任何图框。", "批量打印", MessageBoxButton.OK, MessageBoxImage.Information);
+                    var unmatched = TitleBlockScanner.DrainUnmatchedReferenceNotes();
+                    System.Windows.MessageBox.Show(
+                        "选中对象中未识别到任何图框。" + (unmatched.Count > 0 ? "\n" + string.Join("\n", unmatched) : ""),
+                        "批量打印",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
                     return;
                 }
             }
@@ -319,6 +325,7 @@ public sealed partial class BatchPlotForm : Window
             var mergedJobs = MergePlotJobs(_jobs, scannedJobs);
             SortAndRefreshOutputPaths(mergedJobs);
             ScheduleSequenceOverlayForCurrentJobs();
+            ShowUnmatchedReferenceNotes();
             AppendLog(
                 "INFO",
                 prompt.Scope != null
@@ -549,6 +556,7 @@ public sealed partial class BatchPlotForm : Window
             added,
             rescannedSpaceKeys,
             job => job));
+        ShowUnmatchedReferenceNotes();
         // 多文件批打识别结果一律不画临时红框和数字（即使勾选的是当前图）。
         _suppressSequenceOverlayFromMultiFile = true;
         ClearSequenceOverlay();
@@ -563,6 +571,24 @@ public sealed partial class BatchPlotForm : Window
         }
     }
 
+    /// <summary>把扫描中「参照/绑定块未命中图框库」的说明追加到状态栏（不依赖打印日志开关）。</summary>
+    private void ShowUnmatchedReferenceNotes()
+    {
+        var notes = TitleBlockScanner.DrainUnmatchedReferenceNotes();
+        if (notes.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var note in notes)
+        {
+            AppendLog("WARN", note);
+        }
+
+        var shown = string.Join("；", notes.Take(3));
+        var more = notes.Count > 3 ? $" 等 {notes.Count} 处" : "";
+        _statusLabel.Text += $" 提示：{shown}{more}。";
+    }
     private List<PlotJob> ScanExternalFile(
         string file,
         TitleBlockLibrary library,
@@ -594,6 +620,16 @@ public sealed partial class BatchPlotForm : Window
         using var db = new Database(false, true);
         db.ReadDwgFile(file, FileOpenMode.OpenForReadAndAllShare, true, "");
         db.CloseInput(true);
+        // 与出图侧载路径一致：先解析外部参照，参照内部的图框块才能被扫描到。
+        try
+        {
+            db.ResolveXrefs(true, false);
+        }
+        catch (Exception ex)
+        {
+            AppendLog("WARN", $"解析外部参照失败，按未解析状态扫描 {file}：{ex.Message}");
+        }
+
         return TitleBlockScanner.Scan(
             db,
             library,
@@ -2384,6 +2420,7 @@ public sealed partial class BatchPlotForm : Window
             progress.Report(0, selected.Count, "准备自定义纸张与输出路径…");
             PumpMessages();
 
+            StampSkipNotices.Reset();
             var results = PdfRasterExport.PlotMany(
                 selected,
                 device,
@@ -2491,6 +2528,8 @@ public sealed partial class BatchPlotForm : Window
                 summary += "\n\n失败项:\n" + string.Join("\n", failed);
             }
 
+            summary += StampSkipNotices.BuildSummaryText();
+
             CloseProgressUi();
             System.Windows.MessageBox.Show(this, summary, "批量打印", MessageBoxButton.OK, failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
 
@@ -2510,7 +2549,7 @@ public sealed partial class BatchPlotForm : Window
             var printLogPath = SavePrintLogIfEnabled();
             var printLogText = string.IsNullOrWhiteSpace(printLogPath) ? "" : $"\n日志: {printLogPath}";
             CloseProgressUi();
-            System.Windows.MessageBox.Show(this, $"打印已停止。\n已完成 {completed} / {selected.Count} 张。{printLogText}", "批量打印", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show(this, $"打印已停止。\n已完成 {completed} / {selected.Count} 张。{printLogText}" + StampSkipNotices.BuildSummaryText(), "批量打印", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {

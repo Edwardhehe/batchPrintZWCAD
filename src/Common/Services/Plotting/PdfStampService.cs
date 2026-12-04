@@ -47,6 +47,13 @@ public sealed class StampPlacement
     public string SlotName { get; set; } = "";
 
     /// <summary>
+    /// 图框局部坐标系相对「视觉页面」（左上原点、x 向右、y 向下）的旋转，逆时针为正，0/90/180/270。
+    /// 0 时槽位按页面右下角定位（原行为）；90/270 时锚点改为图框局部右下角在纸面上的位置，
+    /// 且槽位随内容一起转 90°（宽高互换）。仅在出图发生 90° 旋转或图框本身横插且未被视图扭转抵消时非 0。
+    /// </summary>
+    public int ContentQuarterTurnCcw { get; set; }
+
+    /// <summary>
     /// 标注尺寸的来源，仅用于日志（physical / pixel / legacy / slot）。
     /// <para>
     /// 「设了尺寸但出图还是格子大小」这类问题，只看日志里的最终尺寸分不清是没读到、
@@ -88,6 +95,13 @@ public static class PdfStampService
     /// <returns>true=已盖章；false=未改动（原文件保持有效），<paramref name="message"/> 说明原因。</returns>
     /// </summary>
     public static bool TryApply(string pdfPath, IReadOnlyList<StampPlacement> placements, out string message)
+        => TryApply(pdfPath, placements, null, out message);
+
+    /// <summary>
+    /// 同 <see cref="TryApply(string, IReadOnlyList{StampPlacement}, out string)"/>；<paramref name="job"/> 提供本次出图旋转与视图扭转信息，
+    /// 用于让盖章锚点跟随图框局部右下角（仅内容相对纸面转了 90°/270° 时生效）。
+    /// </summary>
+    public static bool TryApply(string pdfPath, IReadOnlyList<StampPlacement> placements, PlotJob? job, out string message)
     {
         message = "";
         if (string.IsNullOrWhiteSpace(pdfPath) || !File.Exists(pdfPath))
@@ -172,8 +186,10 @@ public static class PdfStampService
                             graphics.MultiplyTransform(rotateMatrix);
                         }
 
+                        var contentQuarter = job == null ? 0 : StampContentOrientation.ResolveContentQuarterTurnCcw(job, rotate);
                         foreach (var placement in usable)
                         {
+                            placement.ContentQuarterTurnCcw = contentQuarter;
                             DrawPlacement(graphics, images[placement.ImagePath], placement, pageIndex, visualWidth, visualHeight);
                         }
                     }
@@ -260,10 +276,7 @@ public static class PdfStampService
         double visualWidth,
         double visualHeight)
     {
-        var width = placement.WidthMm * PointsPerMillimeter;
-        var height = placement.HeightMm * PointsPerMillimeter;
-        var x = visualWidth - placement.RightInsetMm * PointsPerMillimeter - width;
-        var y = visualHeight - placement.BottomInsetMm * PointsPerMillimeter - height;
+        ResolveVisualSlotRect(placement, visualWidth, visualHeight, out var x, out var y, out var width, out var height);
 
         if (placement.StretchToFill)
         {
@@ -280,9 +293,13 @@ public static class PdfStampService
         }
 
         // 等比内接：按图片纵横比缩到槽位内并居中，避免公章被压扁。
-        var imageWidth = image.PixelWidth > 0 ? image.PointWidth : width;
-        var imageHeight = image.PixelHeight > 0 ? image.PointHeight : height;
-        var scale = Math.Min(width / Math.Max(imageWidth, 0.01), height / Math.Max(imageHeight, 0.01));
+        // 内容转了 90°/270° 时，纸面槽位宽高已互换；图片会随内容一起旋转，故按图框局部方向的槽位宽高内接。
+        var contentQuarter = QuarterRotation.Normalize(placement.ContentQuarterTurnCcw);
+        var fitWidth = contentQuarter is 90 or 270 ? height : width;
+        var fitHeight = contentQuarter is 90 or 270 ? width : height;
+        var imageWidth = image.PixelWidth > 0 ? image.PointWidth : fitWidth;
+        var imageHeight = image.PixelHeight > 0 ? image.PointHeight : fitHeight;
+        var scale = Math.Min(fitWidth / Math.Max(imageWidth, 0.01), fitHeight / Math.Max(imageHeight, 0.01));
 
         // 印章库填了「印章宽度 / 印章高度」时按标注尺寸缩：同类章在不同大小的格子里能保持一致的物理尺寸。
         // 两个都填时取较小的那个比例（等比，不拉伸），格子比标注小时仍按格子内接，永不溢出。
@@ -351,6 +368,49 @@ public static class PdfStampService
             : "legacy";
     }
 
+    /// <summary>
+    /// 计算槽位在视觉页面上的矩形。quarter=0 时与原公式完全一致（锚在页面右下角）。
+    /// 90/270 时把「距图框局部右边 R、距局部下边 B」换算到内容旋转后的纸面边：
+    /// 内容逆时针 90°：局部右边→页面上边，局部下边→页面右边；
+    /// 内容逆时针 270°：局部右边→页面下边，局部下边→页面左边。
+    /// 同时槽位宽高互换（局部 X 方向在纸面上变成竖直）。
+    /// </summary>
+    private static void ResolveVisualSlotRect(
+        StampPlacement placement,
+        double visualWidth,
+        double visualHeight,
+        out double x,
+        out double y,
+        out double width,
+        out double height)
+    {
+        var slotWidth = placement.WidthMm * PointsPerMillimeter;
+        var slotHeight = placement.HeightMm * PointsPerMillimeter;
+        var right = placement.RightInsetMm * PointsPerMillimeter;
+        var bottom = placement.BottomInsetMm * PointsPerMillimeter;
+        var quarter = QuarterRotation.Normalize(placement.ContentQuarterTurnCcw);
+        switch (quarter)
+        {
+            case 90:
+                width = slotHeight;
+                height = slotWidth;
+                x = visualWidth - bottom - width;
+                y = right;
+                break;
+            case 270:
+                width = slotHeight;
+                height = slotWidth;
+                x = bottom;
+                y = visualHeight - right - height;
+                break;
+            default:
+                width = slotWidth;
+                height = slotHeight;
+                x = visualWidth - right - width;
+                y = visualHeight - bottom - height;
+                break;
+        }
+    }
     private static void DrawRotated(
         XGraphics graphics,
         XImage image,
@@ -360,7 +420,9 @@ public static class PdfStampService
         double width,
         double height)
     {
-        if (Math.Abs(placement.Rotation) < 0.01)
+        var contentQuarter = QuarterRotation.Normalize(placement.ContentQuarterTurnCcw);
+        var totalRotation = placement.Rotation + (contentQuarter is 90 or 270 ? contentQuarter : 0);
+        if (Math.Abs(totalRotation) < 0.01)
         {
             graphics.DrawImage(image, x, y, width, height);
             return;
@@ -373,7 +435,18 @@ public static class PdfStampService
         var state = graphics.Save();
         try
         {
-            graphics.RotateAtTransform(-placement.Rotation, new XPoint(centerX, centerY));
+            graphics.RotateAtTransform(-totalRotation, new XPoint(centerX, centerY));
+            if (contentQuarter is 90 or 270)
+            {
+                // 传入的是纸面上的槽位矩形（宽高已互换）；旋转 ±90° 前按局部方向的宽高绘制，
+                // 旋转后外接矩形才正好等于纸面槽位。
+                var localWidth = height;
+                var localHeight = width;
+                x = centerX - localWidth / 2.0;
+                y = centerY - localHeight / 2.0;
+                width = localWidth;
+                height = localHeight;
+            }
             graphics.DrawImage(image, x, y, width, height);
         }
         finally

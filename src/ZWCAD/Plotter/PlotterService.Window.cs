@@ -98,6 +98,7 @@ public static partial class PlotterService
     /** PrepareEditorViewForPlot：出图前校正视图方向与扭转。 */
     private static void PrepareEditorViewForPlot(Document doc, PlotJob job)
     {
+        job.PlotViewAlignedToJobUcs = false;
         // 图纸空间无视图概念，跳过。
         // 已生成 DCS 的任务必须保留生成时的视图；UCS 任务没有提前生成 DCS，必须在这里恢复扫描时的 UCS 视图。
         if (job.IsPaperSpace || job.IsDcsWindow)
@@ -140,6 +141,7 @@ public static partial class PlotterService
         view.CenterPoint = Point2d.Origin;
         view.Width = width * 1.05;
         view.Height = height * 1.05;
+        job.PlotViewAlignedToJobUcs = job.UsesUserCoordinateSystem;
         doc.Editor.SetCurrentView(view);
     }
 
@@ -213,7 +215,33 @@ public static partial class PlotterService
         return ToggleQuarterTurn(paperRotation);
     }
 
+    /// <summary>
+    /// 图纸空间无法扭转视图：若图框局部 X 在纸面坐标中是 90°/270°（横插图框），且按横竖比已决定出图旋转 90°，
+    /// 则在 90° 与 270° 之间选能让「图框角 + 出图旋转 = 0」的那个（两者都互换纸面横竖，不影响适配）。
+    /// 图框 0°/180°、未旋转 90° 的情况保持原结果不变。
+    /// </summary>
+    private static PlotRotation AdjustPaperSpaceRotationForFrame(PlotRotation rotation, PlotJob job)
+    {
+        if (!job.IsPaperSpace || rotation != PlotRotation.Degrees090)
+        {
+            return rotation;
+        }
+
+        var frameQuarter = CadSelectionWindow.GetFrameQuarterTurnCcw(job);
+        return frameQuarter == 90 ? PlotRotation.Degrees270 : rotation;
+    }
     /** ToggleQuarterTurn：0↔90、180↔270 切换。 */
+    /** ToCcwDegrees：PlotRotation → 逆时针角度（DXF 73：1=90° 逆时针，3=90° 顺时针）。仅记录，不改出图。 */
+    private static int ToCcwDegrees(PlotRotation rotation)
+    {
+        return rotation switch
+        {
+            PlotRotation.Degrees090 => 90,
+            PlotRotation.Degrees180 => 180,
+            PlotRotation.Degrees270 => 270,
+            _ => 0,
+        };
+    }
     private static PlotRotation ToggleQuarterTurn(PlotRotation paperRotation)
     {
         return paperRotation == PlotRotation.Degrees090
