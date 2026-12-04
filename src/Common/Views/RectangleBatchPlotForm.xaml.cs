@@ -880,15 +880,31 @@ public sealed partial class RectangleBatchPlotForm : Window
             {
                 outputDirectory = ".";
             }
+            else if (IsDwgOutput)
+            {
+                try
+                {
+                    outputDirectory = Path.GetFullPath(outputDirectory);
+                }
+                catch
+                {
+                    // 无效路径留待拆图前统一校验拦截。
+                }
+            }
 
             namedRows.Add(row);
             requests.Add(new BatchFileNameRequest(outputDirectory, baseName));
         }
 
+        var reservedPaths = IsDwgOutput
+            ? DwgSplitBatchPathGuard.CollectBatchSourcePaths(
+                namedRows.Select(row => row.Job).ToList(),
+                _document.Database.Filename)
+            : null;
         // 整批一次性命名：本批重名的输出全部从 _1 起编号，唯一名称不加后缀。
         var fullPaths = FileNameSanitizer.MakeUniqueBatch(
             requests,
-            reservedPaths: null,
+            reservedPaths: reservedPaths,
             _settings.AddSequenceWhenPdfExists,
             SelectedOutputExtension,
             createDirectory: false);

@@ -116,17 +116,21 @@ public static class DwgSplitService
     {
         var results = new List<SplitResult>();
         Dictionary<PlotJob, string> outputPaths;
+        HashSet<string> batchSourcePaths;
         try
         {
-            outputPaths = explicitOutputPaths == null
-                ? BuildOutputPaths(
-                    jobs,
-                    currentDocument,
-                    settings,
-                    createDirectories: true,
-                    customOutputDirectory: customOutputDirectory,
-                    sourceSubfolder: sourceSubfolder)
-                : ResolveExplicitOutputPaths(jobs, explicitOutputPaths);
+            var currentPath = DwgSplitBatchPathGuard.NormalizePathKeyOrEmpty(currentDocument.Database.Filename);
+            batchSourcePaths = DwgSplitBatchPathGuard.CollectBatchSourcePaths(jobs, currentPath);
+            outputPaths = DwgSplitBatchPathGuard.PlanBatchOutputPaths(
+                jobs,
+                currentPath,
+                job => ResolveSourceIdentityPath(job, currentDocument),
+                settings,
+                createDirectories: true,
+                customOutputDirectory: customOutputDirectory,
+                sourceSubfolder: sourceSubfolder,
+                explicitOutputPaths: explicitOutputPaths,
+                batchSourcePaths: batchSourcePaths);
         }
         catch (Exception ex)
         {
@@ -151,6 +155,7 @@ public static class DwgSplitService
                 using var source = SourceDatabaseContext.Open(job, currentDocument);
                 var outputPath = NormalizeRequiredOutputPath(outputPaths[job]);
                 EnsureSourceAndOutputDiffer(source.IdentityPath, outputPath);
+                DwgSplitBatchPathGuard.EnsureNotBatchSourcePath(batchSourcePaths, outputPath);
                 ExecuteWithSafeOutput(
                     outputPath,
                     temporaryPath =>
@@ -187,33 +192,6 @@ public static class DwgSplitService
         return results;
     }
 
-    private static Dictionary<PlotJob, string> ResolveExplicitOutputPaths(
-        IReadOnlyList<PlotJob> jobs,
-        IReadOnlyDictionary<PlotJob, string> explicitOutputPaths)
-    {
-        var result = new Dictionary<PlotJob, string>();
-        var reservedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var job in jobs)
-        {
-            if (!explicitOutputPaths.TryGetValue(job, out var outputPath)
-                || string.IsNullOrWhiteSpace(outputPath))
-            {
-                throw new InvalidOperationException(
-                    $"拆图任务“{job.DrawingNumber}_{job.Title}”没有有效输出路径。");
-            }
-
-            var normalizedPath = NormalizeRequiredOutputPath(outputPath);
-            if (!reservedPaths.Add(normalizedPath))
-            {
-                throw new InvalidOperationException("多个拆图任务不能使用同一输出路径: " + normalizedPath);
-            }
-
-            result[job] = normalizedPath;
-        }
-
-        return result;
-    }
-
     public static Dictionary<PlotJob, string> BuildOutputPaths(
         IReadOnlyList<PlotJob> jobs,
         Document currentDocument,
@@ -222,84 +200,14 @@ public static class DwgSplitService
         string? customOutputDirectory = null,
         string? sourceSubfolder = null)
     {
-        var outputPaths = new Dictionary<PlotJob, string>();
-        var sequenceDigits = FileNameSanitizer.ResolveSequenceDigits(
-            settings.AutoFileNameSequenceDigits,
-            settings.FileNameSequenceDigits,
-            settings.FileNameSequenceStartNumber,
-            jobs.Count);
-        var sequenceNumbers = jobs
-            .Select((job, index) => new { Job = job, Number = settings.FileNameSequenceStartNumber + index })
-            .ToDictionary(x => x.Job, x => x.Number);
-        var requests = new List<BatchFileNameRequest>(jobs.Count);
-        foreach (var job in jobs)
-        {
-            var sourceFile = ResolveSourceIdentityPath(job, currentDocument);
-            requests.Add(BuildOutputRequest(
-                job,
-                sourceFile,
-                settings,
-                sequenceNumbers[job],
-                sequenceDigits,
-                customOutputDirectory,
-                sourceSubfolder));
-        }
-
-        // 整批一次性命名：本批重名的输出全部从 _1 起编号，唯一名称不加后缀。
-        var paths = FileNameSanitizer.MakeUniqueBatch(
-            requests,
-            reservedPaths: null,
-            settings.AddSequenceWhenPdfExists,
-            ".dwg",
-            createDirectories);
-        for (var index = 0; index < jobs.Count; index++)
-        {
-            outputPaths[jobs[index]] = paths[index];
-        }
-
-        return outputPaths;
-    }
-
-    private static BatchFileNameRequest BuildOutputRequest(
-        PlotJob job,
-        string sourceFile,
-        AppSettings settings,
-        int sequenceNumber,
-        int sequenceDigits,
-        string? customOutputDirectory,
-        string? sourceSubfolder)
-    {
-        var sourceDirectory = string.IsNullOrWhiteSpace(sourceFile)
-            ? ""
-            : Path.GetDirectoryName(sourceFile) ?? "";
-        if (string.IsNullOrWhiteSpace(customOutputDirectory)
-            && string.IsNullOrWhiteSpace(sourceDirectory))
-        {
-            throw new InvalidOperationException("当前图纸尚未保存，请指定拆图输出目录。");
-        }
-
-        string directory;
-        if (!string.IsNullOrWhiteSpace(customOutputDirectory))
-        {
-            directory = Path.GetFullPath(customOutputDirectory!);
-        }
-        else if (string.IsNullOrWhiteSpace(sourceSubfolder))
-        {
-            directory = sourceDirectory;
-        }
-        else
-        {
-            directory = Path.Combine(sourceDirectory, FileNameSanitizer.Clean(sourceSubfolder!));
-        }
-
-        var baseName = FileNameSanitizer.FormatFileNamePattern(
-            settings.PdfFileNamePattern,
-            job,
-            sequenceNumber,
-            sequenceDigits,
-            settings.LongPaperNameFormat,
-            settings.LongPaperSnapToleranceMm);
-        return new BatchFileNameRequest(directory, baseName);
+        return DwgSplitBatchPathGuard.BuildOutputPaths(
+            jobs,
+            currentDocument.Database.Filename,
+            job => ResolveSourceIdentityPath(job, currentDocument),
+            settings,
+            createDirectories,
+            customOutputDirectory,
+            sourceSubfolder);
     }
 
     private static string ResolveSourceIdentityPath(PlotJob job, Document currentDocument)
@@ -322,31 +230,17 @@ public static class DwgSplitService
 
     private static string NormalizeRequiredOutputPath(string outputPath)
     {
-        if (string.IsNullOrWhiteSpace(outputPath))
-        {
-            throw new InvalidOperationException("拆图输出路径不能为空。");
-        }
-
-        var fullPath = Path.GetFullPath(outputPath);
-        if (!string.Equals(Path.GetExtension(fullPath), ".dwg", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("拆图输出文件必须使用 .dwg 扩展名: " + fullPath);
-        }
-
-        return fullPath;
+        return DwgSplitBatchPathGuard.NormalizeRequiredOutputPath(outputPath);
     }
 
     private static string NormalizePathOrEmpty(string? path)
     {
-        return string.IsNullOrWhiteSpace(path) ? "" : Path.GetFullPath(path);
+        return DwgSplitBatchPathGuard.NormalizePathKeyOrEmpty(path);
     }
 
     private static bool PathsEqual(string left, string right)
     {
-        return string.Equals(
-            Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            StringComparison.OrdinalIgnoreCase);
+        return DwgSplitBatchPathGuard.PathsEqual(left, right);
     }
 
     private static void EnsureSourceAndOutputDiffer(string sourcePath, string outputPath)
