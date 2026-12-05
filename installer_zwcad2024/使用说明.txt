@@ -1,7 +1,7 @@
-ZWCAD 2024 批量打印插件 v1.15.13
+ZWCAD 2024 批量打印插件 v1.15.14
 
 本包仅适用于 ZWCAD 2024，请加载本目录中的 BatchPlotter2024.dll。
-ZWCAD 2025 及更新版本请改用发布包 LA批打印-ZWCAD-v1.15.13.zip，加载 BatchPlotter.dll，不要使用本包中的 BatchPlotter2024.dll。
+ZWCAD 2025 及更新版本请改用发布包 LA批打印-ZWCAD-v1.15.14.zip，加载 BatchPlotter.dll，不要使用本包中的 BatchPlotter2024.dll。
 
 支持输出：PDF、PNG、JPG、DWF、DWG。
 PNG/JPG 使用插件自有 LA_png / LA_jpg 设备，预览与所选输出格式一致。
