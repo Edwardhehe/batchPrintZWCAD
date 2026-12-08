@@ -103,18 +103,36 @@
                             <CheckBox x:Name="_addSequenceWhenPdfExists" Content="PDF 已存在时自动加序号" />
                         </GroupBox>
 
+                        <GroupBox Header="打印到文件的保存版本" Margin="0,0,0,4" Padding="8">
+                            <StackPanel>
+                                <TextBlock Text="打印到文件输出 DWG 格式时的保存版本：" />
+                                <ComboBox x:Name="_dwgOutputSaveVersion" Width="200" Margin="0,3,0,0"
+                                          HorizontalAlignment="Left" VerticalContentAlignment="Center"
+                                          ToolTip="作用于「输出格式 = DWG」按图框拆出的 DWG。默认跟随当前 CAD（不降级）。" />
+                                <TextBlock TextWrapping="Wrap" Margin="0,3,0,0" Foreground="DimGray"
+                                           Text="较低版本兼容性更好，较高版本支持更多新对象。若所选版本高于当前 CAD 能保存的版本，将自动退回当前 CAD 版本。" />
+                                <TextBlock Text="打印到文件输出 DXF 格式时的保存版本：" Margin="0,10,0,0" />
+                                <ComboBox x:Name="_dxfOutputSaveVersion" Width="200" Margin="0,3,0,0"
+                                          HorizontalAlignment="Left" VerticalContentAlignment="Center"
+                                          ToolTip="作用于「输出格式 = PDF+DXF」按图框拆出并导出的 DXF。与 DWG 输出各自独立设置。" />
+                                <TextBlock TextWrapping="Wrap" Margin="0,3,0,0" Foreground="DimGray"
+                                           Text="与 DWG 输出可分别设置。R12 / 2000 是 2007 之前的 DXF，不支持 Unicode，中文可能乱码且较新对象可能无法保存；若所选版本高于当前 CAD 能保存的版本，将自动退回当前 CAD 版本。" />
+                            </StackPanel>
+                        </GroupBox>
+
                         <GroupBox Header="PDF 合并" Margin="0,0,0,4" Padding="8">
                             <StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                    <TextBlock Text="合并方式:" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <ComboBox x:Name="_mergePdfMode" Width="230" IsEditable="False"
-                                              VerticalContentAlignment="Center"
-                                              ToolTip="全部合并：本批所有图纸合并为一个 PDF（默认，与旧版一致）。按文件合并：同一个源 DWG 的图纸合并为一个。按文件夹合并：输出到同一文件夹的图纸合并为一个。与「按信息1分组合并」同时开启时，以信息1分组为准；「按纸张大小合并」会在每组内部再细分。">
-                                        <ComboBoxItem Content="全部合并" />
-                                        <ComboBoxItem Content="按文件合并" />
-                                        <ComboBoxItem Content="按文件夹合并" />
-                                    </ComboBox>
-                                </StackPanel>
+                                <!-- 合并方式：三选一复选框（不再用下拉框，选项一眼可见）。 -->
+                                <TextBlock Text="合并方式（三选一）:" Margin="0,0,0,2" />
+                                <CheckBox x:Name="_mergePdfModeAll" Content="全部合并（本批所有图纸合并为一个 PDF）" Margin="0,0,0,2"
+                                          Checked="MergeMode_Changed" Unchecked="MergeMode_Changed"
+                                          ToolTip="默认方式，与旧版一致：本批选中的图纸全部合并为一个 PDF。" />
+                                <CheckBox x:Name="_mergePdfModeByFile" Content="按文件合并（同一个源 DWG 合并为一个）" Margin="0,0,0,2"
+                                          Checked="MergeMode_Changed" Unchecked="MergeMode_Changed"
+                                          ToolTip="同一个源 DWG 上的多个图框合并为一个 PDF；不同 DWG 各自生成一个 PDF。" />
+                                <CheckBox x:Name="_mergePdfModeByFolder" Content="按文件夹合并（同一个输出文件夹合并为一个）" Margin="0,0,0,4"
+                                          Checked="MergeMode_Changed" Unchecked="MergeMode_Changed"
+                                          ToolTip="输出到同一个文件夹的图纸合并为一个 PDF；不同输出文件夹各自生成一个 PDF。" />
                                 <CheckBox x:Name="_useFileNameAsPdfBookmark" Content="文件名作为书签" Margin="0,0,0,2" />
                                 <CheckBox x:Name="_mergePdfByPaperSize" Content="按纸张大小合并" Margin="0,0,0,2"
                                           Checked="MergeGroupingMode_Changed" Unchecked="MergeGroupingMode_Changed"

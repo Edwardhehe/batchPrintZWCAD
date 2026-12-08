@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -115,6 +115,8 @@ public static class DwgSplitService
         IReadOnlyDictionary<PlotJob, string>? explicitOutputPaths = null)
     {
         var results = new List<SplitResult>();
+        // 保存版本整批只解析一次：DwgVersion 随宿主 SDK 变，逐张解析没有意义，也避免中途被改设置影响半批。
+        var saveVersion = OutputSaveVersion.Resolve(settings?.DwgOutputSaveVersion);
         Dictionary<PlotJob, string> outputPaths;
         HashSet<string> batchSourcePaths;
         try
@@ -167,7 +169,8 @@ public static class DwgSplitService
                                 source.IdentityPath,
                                 temporaryPath,
                                 job,
-                                result);
+                                result,
+                                saveVersion);
                         }
                         else
                         {
@@ -176,7 +179,8 @@ public static class DwgSplitService
                                 source.IdentityPath,
                                 temporaryPath,
                                 job,
-                                result);
+                                result,
+                                saveVersion);
                         }
                     });
                 result.OutputPath = outputPath;

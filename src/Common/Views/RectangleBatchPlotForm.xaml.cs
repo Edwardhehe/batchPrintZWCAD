@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -3423,6 +3423,9 @@ public sealed partial class RectangleBatchPlotForm : Window
         _settings.MergePdfByInfo1 = updated.MergePdfByInfo1;
         // 合并方式与按纸张大小合并都在设置窗里改，这里必须同步，否则出图仍按旧粒度合并。
         _settings.MergePdfMode = updated.MergePdfMode;
+        // 打印到文件的保存版本（DWG/DXF）也在设置窗里改，必须同步，否则出图仍按旧档位写文件。
+        _settings.DwgOutputSaveVersion = updated.DwgOutputSaveVersion;
+        _settings.DxfOutputSaveVersion = updated.DxfOutputSaveVersion;
         _settings.MergePdfByPaperSize = updated.MergePdfByPaperSize;
         // [二开-B] 同步主面板"按信息1分文件夹"勾选状态
         _groupByInfo1FolderCheckBox.IsChecked = updated.GroupPdfByInfo1Folder;

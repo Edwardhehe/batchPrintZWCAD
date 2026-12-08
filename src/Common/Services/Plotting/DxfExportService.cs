@@ -46,6 +46,8 @@ public static class DxfExportService
             return results;
         }
 
+        // DXF 保存版本整批只解析一次：R12/2000 是 ASCII DXF、不支持 Unicode，不能逐张换档。
+        var dxfVersion = OutputSaveVersion.Resolve(settings?.DxfOutputSaveVersion);
         var temporaryDirectory = Path.Combine(
             Path.GetTempPath(),
             "ZwcadBatchPlot",
@@ -87,7 +89,7 @@ public static class DxfExportService
                         throw split.Error;
                     }
 
-                    WriteDxfFile(temporaryPaths[split.Job], target);
+                    WriteDxfFile(temporaryPaths[split.Job], target, dxfVersion);
                     results.Add(new DxfResult { Job = split.Job, OutputPath = target });
                 }
                 catch (OperationCanceledException)
@@ -122,7 +124,7 @@ public static class DxfExportService
     /// 把拆好的临时 DWG 写成 DXF：先写旁路临时文件并校验文件头，确认是真 DXF 后才替换目标，
     /// 避免用户拿到「扩展名是 .dxf、内容其实是 DWG」的半成品。
     /// </summary>
-    private static void WriteDxfFile(string dwgPath, string dxfPath)
+    private static void WriteDxfFile(string dwgPath, string dxfPath, DwgVersion dxfVersion)
     {
         if (string.IsNullOrWhiteSpace(dxfPath))
         {
@@ -144,12 +146,12 @@ public static class DxfExportService
         var stagingPath = dxfPath + "." + Guid.NewGuid().ToString("N") + ".tmp.dxf";
         try
         {
-            var written = TrySaveAsDxf(dwgPath, stagingPath) && LooksLikeDxf(stagingPath);
+            var written = TrySaveAsDxf(dwgPath, stagingPath, dxfVersion) && LooksLikeDxf(stagingPath);
             if (!written)
             {
                 TryDeleteFile(stagingPath);
                 // 个别宿主忽略扩展名仍按 DWG 写出，退回到显式的 DXF 导出接口再试一次。
-                written = TryDxfOut(dwgPath, stagingPath) && LooksLikeDxf(stagingPath);
+                written = TryDxfOut(dwgPath, stagingPath, dxfVersion) && LooksLikeDxf(stagingPath);
             }
 
             if (!written)
@@ -172,14 +174,14 @@ public static class DxfExportService
         }
     }
 
-    private static bool TrySaveAsDxf(string dwgPath, string outputPath)
+    private static bool TrySaveAsDxf(string dwgPath, string outputPath, DwgVersion dxfVersion)
     {
         try
         {
             using var database = new Database(false, true);
             database.ReadDwgFile(dwgPath, FileOpenMode.OpenForReadAndAllShare, true, "");
             database.CloseInput(true);
-            database.SaveAs(outputPath, DwgVersion.Current);
+            database.SaveAs(outputPath, dxfVersion);
             return true;
         }
         catch
@@ -192,7 +194,7 @@ public static class DxfExportService
     /// 反射调用宿主是否提供 DxfOut（ObjectARX 的显式 DXF 导出）。两个平台 SDK 版本不完全一致，
     /// 因此用反射探测，编译期不依赖该成员存在。
     /// </summary>
-    private static bool TryDxfOut(string dwgPath, string outputPath)
+    private static bool TryDxfOut(string dwgPath, string outputPath, DwgVersion dxfVersion)
     {
         try
         {
@@ -214,7 +216,7 @@ public static class DxfExportService
                 arguments[0] = outputPath;
                 for (var index = 1; index < parameters.Length; index++)
                 {
-                    arguments[index] = BuildDxfOutArgument(parameters[index].ParameterType) ?? new object();
+                    arguments[index] = BuildDxfOutArgument(parameters[index].ParameterType, dxfVersion) ?? new object();
                 }
 
                 try
@@ -236,7 +238,7 @@ public static class DxfExportService
         return false;
     }
 
-    private static object? BuildDxfOutArgument(Type parameterType)
+    private static object? BuildDxfOutArgument(Type parameterType, DwgVersion dxfVersion)
     {
         if (parameterType == typeof(string))
         {
@@ -250,7 +252,7 @@ public static class DxfExportService
 
         if (parameterType == typeof(DwgVersion))
         {
-            return DwgVersion.Current;
+            return dxfVersion;
         }
 
         return parameterType.IsValueType ? Activator.CreateInstance(parameterType) : null;

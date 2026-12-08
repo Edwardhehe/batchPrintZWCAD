@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -34,7 +34,8 @@ internal static class DwgModelSplitter
         string sourcePath,
         string outputPath,
         PlotJob job,
-        DwgSplitService.SplitResult result)
+        DwgSplitService.SplitResult result,
+        DwgVersion saveVersion)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
@@ -75,7 +76,8 @@ internal static class DwgModelSplitter
                 HostApplicationServices.WorkingDatabase = newDb;
                 try
                 {
-                    newDb.SaveAs(outputPath, DwgVersion.Current);
+                    // 保存版本按设置；所选档位本机不支持时 Resolve 已退回 Current。
+                    newDb.SaveAs(outputPath, saveVersion);
                 }
                 finally
                 {

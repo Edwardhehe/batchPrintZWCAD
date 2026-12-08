@@ -97,6 +97,18 @@ public sealed class AppSettings
     /// 按文件夹合并（同一输出文件夹一个）。与「按信息1分组合并」同时启用时，以信息1分组为准。
     /// </summary>
     public PlotMergeMode MergePdfMode { get; set; } = PlotMergeMode.All;
+    /// <summary>
+    /// 「打印到文件」输出 DWG 时的保存版本（拆图归档 DWG 共用）。
+    /// 取值是 <see cref="OutputSaveVersion.UiOptions"/> 里的显示名，默认
+    /// <see cref="OutputSaveVersion.FollowCurrent"/>（跟随当前 CAD，不降级，与历史行为一致）。
+    /// 存字符串而不是枚举整数：AcDb 的 DwgVersion 随宿主 SDK 变，存整数换宿主后会指向别的版本。
+    /// </summary>
+    public string DwgOutputSaveVersion { get; set; } = OutputSaveVersion.FollowCurrent;
+    /// <summary>
+    /// 「PDF+DXF」复合输出里 DXF 的保存版本。与 <see cref="DwgOutputSaveVersion"/> 各自独立——
+    /// DXF 常要给老软件读，DWG 常要归档，两者诉求经常不是同一档。
+    /// </summary>
+    public string DxfOutputSaveVersion { get; set; } = OutputSaveVersion.FollowCurrent;
     /// <summary>批量输出单张文件完成后，是否打开输出文件夹。</summary>
     public bool OpenOutputDirectoryAfterBatchPrint { get; set; } = true;
     /// <summary>PDF 合并成功后，是否用系统默认阅读器打开生成的合并文件。</summary>
@@ -370,6 +382,12 @@ public static class AppSettingsStore
         {
             settings.MergePdfMode = PlotMergeMode.All;
         }
+
+        // 输出 DWG/DXF 的保存版本：认不出的写法收敛到「当前 CAD 版本」。
+        // 手改 Settings.json 写进不存在的版本名时，宁可静默回到默认，也不要让它一路传到
+        // SaveAs / DxfOut 变成「未定义 DwgVersion」的运行期异常。
+        settings.DwgOutputSaveVersion = OutputSaveVersion.Normalize(settings.DwgOutputSaveVersion);
+        settings.DxfOutputSaveVersion = OutputSaveVersion.Normalize(settings.DxfOutputSaveVersion);
 
         if (settings.PaperMatchToleranceMm <= 0)
         {

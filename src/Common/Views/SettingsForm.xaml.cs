@@ -1210,9 +1210,16 @@ public sealed partial class SettingsForm : Window
         _plotObjectLineweights.IsChecked = settings.PlotObjectLineweights;
         _addSequenceWhenPdfExists.IsChecked = settings.AddSequenceWhenPdfExists;
         _useFileNameAsPdfBookmark.IsChecked = settings.UseFileNameAsPdfBookmark;
-        _mergePdfMode.SelectedIndex = Math.Max(0, Math.Min(2, (int)settings.MergePdfMode));
+        // 合并方式三选一：复选框按枚举下标回填（0=全部 / 1=按文件 / 2=按文件夹）。
+        var mergeMode = Math.Max(0, Math.Min(2, (int)settings.MergePdfMode));
+        _mergePdfModeAll.IsChecked = mergeMode == 0;
+        _mergePdfModeByFile.IsChecked = mergeMode == 1;
+        _mergePdfModeByFolder.IsChecked = mergeMode == 2;
         _mergePdfByPaperSize.IsChecked = settings.MergePdfByPaperSize;
         _keepIndividualPdfsWhenMerging.IsChecked = settings.KeepIndividualPdfsWhenMerging;
+        // 打印到文件的保存版本：两个下拉用同一份档位表（DWG 与 DXF 各自独立存）。
+        LoadOutputSaveVersionCombo(_dwgOutputSaveVersion, settings.DwgOutputSaveVersion);
+        LoadOutputSaveVersionCombo(_dxfOutputSaveVersion, settings.DxfOutputSaveVersion);
         // [二开-B] 回填信息1分组设置
         _groupPdfByInfo1Folder.IsChecked = settings.GroupPdfByInfo1Folder;
         _mergePdfByInfo1.IsChecked = settings.MergePdfByInfo1;
@@ -1284,6 +1291,71 @@ public sealed partial class SettingsForm : Window
         }
     }
 
+    /// <summary>
+    /// 合并方式三选一：勾选一项即取消另外两项；三项全空时自动回到「全部合并」，
+    /// 保证界面始终有且只有一个有效选项（枚举里没有「不合并」，「不合并」由主界面的勾选框控制）。
+    /// </summary>
+    private void MergeMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_applyingSettings
+            || _mergePdfModeAll == null
+            || _mergePdfModeByFile == null
+            || _mergePdfModeByFolder == null)
+        {
+            return;
+        }
+
+        var currentOption = sender as CheckBox;
+        if (currentOption?.IsChecked == true)
+        {
+            foreach (var other in new[] { _mergePdfModeAll, _mergePdfModeByFile, _mergePdfModeByFolder })
+            {
+                if (!ReferenceEquals(other, currentOption))
+                {
+                    other.IsChecked = false;
+                }
+            }
+
+            return;
+        }
+
+        // 用户取消了唯一被选中项：退回默认的「全部合并」，避免出现「一个都没选」的无效状态。
+        if (_mergePdfModeAll.IsChecked != true
+            && _mergePdfModeByFile.IsChecked != true
+            && _mergePdfModeByFolder.IsChecked != true)
+        {
+            _mergePdfModeAll.IsChecked = true;
+        }
+    }
+
+    // ── 打印到文件的保存版本（DWG / DXF 各一个下拉） ──
+
+    /// <summary>
+    /// 档位表填进下拉并选中已存的值。
+    /// 认不出的历史值（手改 json、或将来删掉的档位）由 <see cref="OutputSaveVersion.Normalize"/>
+    /// 收敛到「当前 CAD 版本」，不会因为一次保存把用户的配置写坏。
+    /// </summary>
+    private static void LoadOutputSaveVersionCombo(ComboBox? combo, string? stored)
+    {
+        if (combo == null)
+        {
+            return;
+        }
+
+        var normalized = OutputSaveVersion.Normalize(stored);
+        combo.Items.Clear();
+        foreach (var option in OutputSaveVersion.UiOptions)
+        {
+            combo.Items.Add(option);
+        }
+
+        combo.SelectedItem = normalized;
+    }
+
+    /// <summary>下拉 → 档位字符串；未选中或异常值回默认「当前 CAD 版本」。</summary>
+    private static string SelectedOutputSaveVersion(ComboBox? combo)
+        => OutputSaveVersion.Normalize(combo?.SelectedItem as string);
+
     private void SaveSettings()
     {
         if (!TryReadSettingsFromControls(out var current))
@@ -1336,10 +1408,17 @@ public sealed partial class SettingsForm : Window
         current.PlotObjectLineweights = _plotObjectLineweights.IsChecked == true;
         current.AddSequenceWhenPdfExists = _addSequenceWhenPdfExists.IsChecked == true;
         current.UseFileNameAsPdfBookmark = _useFileNameAsPdfBookmark.IsChecked == true;
-        // 合并方式下拉与枚举同序：0=全部合并 / 1=按文件合并 / 2=按文件夹合并。
-        current.MergePdfMode = (PlotMergeMode)Math.Max(0, Math.Min(2, _mergePdfMode.SelectedIndex));
+        // 合并方式三选一复选框 → 枚举：按文件 / 按文件夹各自对应，其余一律回「全部合并」。
+        current.MergePdfMode = _mergePdfModeByFile.IsChecked == true
+            ? PlotMergeMode.BySourceFile
+            : _mergePdfModeByFolder.IsChecked == true
+                ? PlotMergeMode.ByOutputFolder
+                : PlotMergeMode.All;
         current.MergePdfByPaperSize = _mergePdfByPaperSize.IsChecked == true;
         current.KeepIndividualPdfsWhenMerging = _keepIndividualPdfsWhenMerging.IsChecked == true;
+        // 打印到文件的保存版本：DWG 与 DXF 各自独立存。
+        current.DwgOutputSaveVersion = SelectedOutputSaveVersion(_dwgOutputSaveVersion);
+        current.DxfOutputSaveVersion = SelectedOutputSaveVersion(_dxfOutputSaveVersion);
         // [二开-B] 读取信息1分组设置
         current.GroupPdfByInfo1Folder = _groupPdfByInfo1Folder.IsChecked == true;
         current.MergePdfByInfo1 = _mergePdfByInfo1.IsChecked == true;

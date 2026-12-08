@@ -1,4 +1,4 @@
-# LA批量打印架构文档
+﻿# LA批量打印架构文档
 
 > 产品名 **LA批量打印**，覆盖 ZWCAD 与 AutoCAD 双平台，当前版本 **1.15.8**。  
 > 本文档反映当前实现：图框库（含日期/版次/阶段/信息可选字段）、动态块按「块名+可见性名」识别、图框块任意比例与固定图框长宽比选纸、矩形框比例列表、图号重排、CSV 导出、PDF/PNG/JPG/DWF/DWG 多格式输出（含 PDF+DWF、PDF+DXF 双格式）、自有栅格绘图仪、所选格式预览、随包 PIA2 模板、另存副本式 DWG 拆图、纸面 1mm 外边框内退等。
@@ -655,6 +655,22 @@ PdfDocumentService.Merge(pdfFiles, outputPath)
 ```
 
 合并失败不会阻塞打印 — 单页 PDF 仍然可用。
+
+### 8.0 输出文件的保存版本（DWG / DXF）
+
+设置「打印到文件的保存版本」下有两个下拉，落盘为字符串（`AppSettings.DwgOutputSaveVersion` /
+`DxfOutputSaveVersion`），由 `OutputSaveVersion`（`src/Common/Models/OutputSaveVersion.cs`）解析：
+
+| 环节 | 使用哪一档 | 代码位置 |
+|------|-----------|---------|
+| 输出格式 = DWG（按图框拆图） | `DwgOutputSaveVersion` | `DwgSplitService.SplitMany` → `DwgModelSplitter` / `DwgPaperSplitter` 的 `SaveAs` |
+| 输出格式 = PDF+DXF 的附件 | `DxfOutputSaveVersion` | `DxfExportService` 的 `SaveAs` / `DxfOut` |
+
+- 存字符串而非枚举：`DwgVersion` 是 ObjectARX 内部版本号，跨宿主不稳定；人话字符串永远可读可迁移。
+- 按成员名反射取 `DwgVersion`：老宿主 SDK 里没有 AC1027/AC1032 时自动退回 `DwgVersion.Current`，
+  即界面上承诺的「将自动退回当前 CAD 版本」，`DescribeActual` 会把退回原因写进日志。
+- 不提供 AutoCAD 2004 档：2004/2005/2006 是 AC1018，而 .NET API 的 `DwgVersion` 枚举没有该成员。
+- 旧配置没有这两个字段时反序列化为默认值 `当前 CAD 版本`，行为与历史版本一致。
 
 ### 8.1 合并方式（合并粒度）
 
