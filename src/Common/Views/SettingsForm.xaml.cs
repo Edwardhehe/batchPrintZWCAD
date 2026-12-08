@@ -1210,6 +1210,7 @@ public sealed partial class SettingsForm : Window
         _plotObjectLineweights.IsChecked = settings.PlotObjectLineweights;
         _addSequenceWhenPdfExists.IsChecked = settings.AddSequenceWhenPdfExists;
         _useFileNameAsPdfBookmark.IsChecked = settings.UseFileNameAsPdfBookmark;
+        _mergePdfMode.SelectedIndex = Math.Max(0, Math.Min(2, (int)settings.MergePdfMode));
         _mergePdfByPaperSize.IsChecked = settings.MergePdfByPaperSize;
         _keepIndividualPdfsWhenMerging.IsChecked = settings.KeepIndividualPdfsWhenMerging;
         // [二开-B] 回填信息1分组设置
@@ -1335,6 +1336,8 @@ public sealed partial class SettingsForm : Window
         current.PlotObjectLineweights = _plotObjectLineweights.IsChecked == true;
         current.AddSequenceWhenPdfExists = _addSequenceWhenPdfExists.IsChecked == true;
         current.UseFileNameAsPdfBookmark = _useFileNameAsPdfBookmark.IsChecked == true;
+        // 合并方式下拉与枚举同序：0=全部合并 / 1=按文件合并 / 2=按文件夹合并。
+        current.MergePdfMode = (PlotMergeMode)Math.Max(0, Math.Min(2, _mergePdfMode.SelectedIndex));
         current.MergePdfByPaperSize = _mergePdfByPaperSize.IsChecked == true;
         current.KeepIndividualPdfsWhenMerging = _keepIndividualPdfsWhenMerging.IsChecked == true;
         // [二开-B] 读取信息1分组设置

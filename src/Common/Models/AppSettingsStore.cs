@@ -20,6 +20,19 @@ public enum LongPaperNameFormat
     Reserved5 = 5,
 }
 
+/// <summary>合并 PDF 的分组方式（合并为单个 PDF 的范围）。</summary>
+public enum PlotMergeMode
+{
+    /// <summary>全部合并：本批所有图纸合并为一个 PDF（与历史行为一致）。</summary>
+    All = 0,
+
+    /// <summary>按文件合并：同一个源 DWG 的图纸合并为一个 PDF。</summary>
+    BySourceFile = 1,
+
+    /// <summary>按文件夹合并：输出到同一文件夹的图纸合并为一个 PDF。</summary>
+    ByOutputFolder = 2
+}
+
 /// <summary>图框块批量打印的主排序依据。</summary>
 public enum TitleBlockSortMode
 {
@@ -79,6 +92,11 @@ public sealed class AppSettings
     public bool UseFileNameAsPdfBookmark { get; set; }
     /// <summary>合并 PDF 时，是否按纸张物理尺寸分组；一批多种尺寸会输出多个 PDF。</summary>
     public bool MergePdfByPaperSize { get; set; }
+    /// <summary>
+    /// 合并 PDF 的分组方式：全部合并（默认，与历史行为一致）/ 按文件合并（同一源 DWG 一个）/
+    /// 按文件夹合并（同一输出文件夹一个）。与「按信息1分组合并」同时启用时，以信息1分组为准。
+    /// </summary>
+    public PlotMergeMode MergePdfMode { get; set; } = PlotMergeMode.All;
     /// <summary>批量输出单张文件完成后，是否打开输出文件夹。</summary>
     public bool OpenOutputDirectoryAfterBatchPrint { get; set; } = true;
     /// <summary>PDF 合并成功后，是否用系统默认阅读器打开生成的合并文件。</summary>
@@ -344,6 +362,13 @@ public static class AppSettingsStore
         if (!Enum.IsDefined(typeof(TitleBlockSortMode), settings.TitleBlockBatchSortMode))
         {
             settings.TitleBlockBatchSortMode = TitleBlockSortMode.DrawingNumber;
+        }
+
+        // 旧版 Settings.json 没有 MergePdfMode，反序列化后为默认值 All（保持原有「全部合并」行为）；
+        // 只有异常整数才需要兜底，避免损坏配置让合并粒度不可预测。
+        if (!Enum.IsDefined(typeof(PlotMergeMode), settings.MergePdfMode))
+        {
+            settings.MergePdfMode = PlotMergeMode.All;
         }
 
         if (settings.PaperMatchToleranceMm <= 0)

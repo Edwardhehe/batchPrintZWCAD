@@ -109,7 +109,8 @@
                 <TextBlock Grid.Column="3" Text="输出格式:" VerticalAlignment="Center" />
                 <ComboBox x:Name="_outputFormatCombo" Grid.Column="4" IsEditable="False"
                           VerticalContentAlignment="Center" Margin="0,0,10,0"
-                          SelectionChanged="OutputFormat_SelectionChanged" />
+                          SelectionChanged="OutputFormat_SelectionChanged"
+                          ToolTip="PDF/PNG/JPG/DWF 为单格式；PDF+DWF 出 PDF 后再出一份同名 DWF；PDF+DXF 出 PDF 后再按图框拆出同名 DXF；DWG 只按图框拆 DWG。" />
                 <TextBlock Grid.Column="5" Text="CTB:" VerticalAlignment="Center" />
                 <Grid Grid.Column="6">
                     <Grid.ColumnDefinitions>
@@ -129,7 +130,7 @@
                         HorizontalAlignment="Stretch" VerticalAlignment="Top"
                         Background="#0078D7" Foreground="White" BorderBrush="#005FAA"
                         Click="PrintOrStop_Click"
-                        ToolTip="按输出格式打印 PDF/DWF、输出 PNG/JPG 或拆分为 DWG。" />
+                        ToolTip="按输出格式打印 PDF/DWF/PNG/JPG，或按图框拆分为 DWG；选 PDF+DWF、PDF+DXF 时 PDF 出好后自动补出同名附件。" />
             </Grid>
 
             <!-- 保存路径行（原 pathRow） -->
@@ -145,7 +146,7 @@
                         ToolTip="点击后打开资源管理器选择「指定文件夹」的目录；不改则直接沿用上次选中的文件夹（为空时自动用「源文件路径/PDF」）。" />
                 <CheckBox x:Name="_mergePdfCheckBox" Content="合并 PDF" VerticalAlignment="Center"
                           Margin="12,0,12,0"
-                          ToolTip="勾选后合并临时单页；可在批量打印设置中启用文件名书签或按纸张大小分别合并。" />
+                          ToolTip="勾选后合并临时单页；合并粒度（全部/按文件/按文件夹）、文件名书签和按纸张大小分开合并都在批量打印设置里配置。" />
                 <!-- [二开-B] 新增：主面板"按信息1分文件夹"开关（勾选后单张 PDF 落入信息1子文件夹） -->
                 <CheckBox x:Name="_groupByInfo1FolderCheckBox" Content="按信息1分文件夹" VerticalAlignment="Center"
                           Margin="4,0,12,0"

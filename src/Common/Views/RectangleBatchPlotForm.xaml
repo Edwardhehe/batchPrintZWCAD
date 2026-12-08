@@ -122,7 +122,8 @@
                 <TextBlock Grid.Column="3" Text="输出格式" VerticalAlignment="Center" />
                 <ComboBox x:Name="_outputFormatCombo" Grid.Column="4" IsEditable="False"
                           VerticalContentAlignment="Center" Margin="0,0,8,0"
-                          SelectionChanged="OutputFormat_SelectionChanged" />
+                          SelectionChanged="OutputFormat_SelectionChanged"
+                          ToolTip="PDF/PNG/JPG/DWF 为单格式；PDF+DWF 出 PDF 后再出一份同名 DWF；PDF+DXF 出 PDF 后再按图框拆出同名 DXF；DWG 只按图框拆 DWG。" />
                 <TextBlock Grid.Column="5" Text="CTB" VerticalAlignment="Center" />
                 <Grid Grid.Column="6" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
@@ -158,7 +159,7 @@
                         ToolTip="点击后打开资源管理器选择「指定文件夹」的目录；不改则直接沿用上次选中的文件夹（为空时自动用「源文件路径/PDF」）。" />
                 <CheckBox x:Name="_mergePdf" Content="合并 PDF" VerticalAlignment="Center"
                           Margin="4,0,8,0"
-                          ToolTip="仅 PDF 可用；书签和按纸张大小分组合并可在批量打印设置中配置。" />
+                          ToolTip="仅 PDF 可用（含 PDF+DWF / PDF+DXF）；合并粒度（全部/按文件/按文件夹）、书签和按纸张大小分组合并都在批量打印设置里配置。" />
                 <!-- [二开-B] 新增：主面板"按信息1分文件夹"开关（勾选后单张 PDF 落入信息1子文件夹） -->
                 <CheckBox x:Name="_groupByInfo1FolderCheckBox" Content="按信息1分文件夹" VerticalAlignment="Center"
                           Margin="4,0,8,0"

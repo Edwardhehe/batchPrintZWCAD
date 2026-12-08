@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -125,11 +125,10 @@ public sealed partial class BatchPlotForm : Window
     private void LoadPlotOptions()
     {
         _outputFormatCombo.Items.Clear();
-        _outputFormatCombo.Items.Add("PDF");
-        _outputFormatCombo.Items.Add("PNG");
-        _outputFormatCombo.Items.Add("JPG");
-        _outputFormatCombo.Items.Add("DWF");
-        _outputFormatCombo.Items.Add("DWG");
+        foreach (var format in PlotOutputFormats.All)
+        {
+            _outputFormatCombo.Items.Add(format);
+        }
         _outputFormatCombo.SelectedIndex = 0;
         RefreshSavePathModeOptions(preserveSelection: false);
 
@@ -2084,6 +2083,8 @@ public sealed partial class BatchPlotForm : Window
         _settings.DirectoryDrawingNumberPrefix = updated.DirectoryDrawingNumberPrefix;
         _settings.GroupPdfByInfo1Folder = updated.GroupPdfByInfo1Folder;
         _settings.MergePdfByInfo1 = updated.MergePdfByInfo1;
+        // 合并方式在设置窗里改，这里必须同步，否则出图仍按旧粒度合并。
+        _settings.MergePdfMode = updated.MergePdfMode;
         // [二开-B] 同步主面板"按信息1分文件夹"勾选状态
         _groupByInfo1FolderCheckBox.IsChecked = updated.GroupPdfByInfo1Folder;
         _mergePdfCheckBox.IsChecked = updated.MergePdf;
@@ -2177,27 +2178,20 @@ public sealed partial class BatchPlotForm : Window
         PrintSelectedJobs();
     }
 
-    private bool IsDwgOutput => string.Equals(
-        _outputFormatCombo.SelectedItem?.ToString(),
-        "DWG",
-        StringComparison.OrdinalIgnoreCase);
+    private bool IsDwgOutput => PlotOutputFormats.IsDwg(_outputFormatCombo.SelectedItem?.ToString());
 
-    private bool IsPdfOutput => string.Equals(
-        _outputFormatCombo.SelectedItem?.ToString(),
-        "PDF",
-        StringComparison.OrdinalIgnoreCase);
+    /// <summary>主输出为 PDF（含 PDF+DWF / PDF+DXF 双格式）：合并 PDF、签名、印章、二维码都按 PDF 处理。</summary>
+    private bool IsPdfOutput => PlotOutputFormats.IsPdfPrimary(_outputFormatCombo.SelectedItem?.ToString());
 
     /// <summary>DWG 拆图不走留白；PNG/JPG 先出 PDF 再转图，留白语义与 PDF 相同。</summary>
     private bool SupportsLeaveMargin => !IsDwgOutput;
 
-    private bool IsDwfOutput => string.Equals(
-        _outputFormatCombo.SelectedItem?.ToString(),
-        "DWF",
-        StringComparison.OrdinalIgnoreCase);
+    private bool IsDwfOutput => PlotOutputFormats.IsDwfOnly(_outputFormatCombo.SelectedItem?.ToString());
+
 
     private string SelectedOutputFormat => _outputFormatCombo.SelectedItem?.ToString()?.Trim() ?? "";
 
-    private string SelectedOutputExtension => "." + SelectedOutputFormat.ToLowerInvariant();
+    private string SelectedOutputExtension => PlotOutputFormats.PrimaryExtension(SelectedOutputFormat);
 
     private string SelectedPlotDevice => IsDwfOutput
         ? _dwfPlotDevice
@@ -2205,7 +2199,7 @@ public sealed partial class BatchPlotForm : Window
 
     private string? AutomaticOutputSubfolder => _savePathModeCombo.SelectedIndex == 1
                                                    && !string.IsNullOrWhiteSpace(SelectedOutputFormat)
-        ? FileNameSanitizer.Clean(SelectedOutputFormat)
+        ? FileNameSanitizer.Clean(PlotOutputFormats.FolderName(SelectedOutputFormat))
         : null;
 
     private string? CustomOutputDirectory => _outputDirectoryIsCustom
@@ -2336,7 +2330,8 @@ public sealed partial class BatchPlotForm : Window
         _leaveMarginCheckBox.IsEnabled = SupportsLeaveMargin;
         _marginInput.IsEnabled = SupportsLeaveMargin && _leaveMarginCheckBox.IsChecked == true;
 
-        _outputNameColumn.Header = SelectedOutputFormat + "文件名";
+        // 双格式（PDF+DWF / PDF+DXF）的主输出仍是 PDF，列标题按主格式显示；附件与 PDF 同基名。
+        _outputNameColumn.Header = PlotOutputFormats.PrimaryFormatName(SelectedOutputFormat) + "文件名";
 
         SortAndRefreshOutputPaths();
     }
@@ -2352,6 +2347,10 @@ public sealed partial class BatchPlotForm : Window
         var device = SelectedPlotDevice;
         var style = _styleCombo.SelectedItem?.ToString() ?? "";
         var mergePdf = !string.IsNullOrWhiteSpace(_mergedOutputPath);
+        // 输出格式在打印开始时定死：打印期间切换下拉框不应改动本次输出与附件的扩展名。
+        var outputFormat = SelectedOutputFormat;
+        var dualDwf = PlotOutputFormats.IncludesDwfCompanion(outputFormat);
+        var dualDxf = PlotOutputFormats.IncludesDxfCompanion(outputFormat);
         var originalOutputPaths = selected.ToDictionary(job => job, job => job.OutputPath);
         string? temporaryDirectory = null;
         var mergedSuccessfully = false;
@@ -2486,15 +2485,17 @@ public sealed partial class BatchPlotForm : Window
                         job.PaperWidthMm,
                         job.PaperHeightMm)).ToList();
                     // [二开-B] 修改：开启"按信息1分组合并"时，相同信息1的图纸合并为一个 PDF，
-                    // 输出到各自的信息1文件夹；未开启时完全走原版合并计划。
+                    // 输出到各自的信息1文件夹；未开启时按设置里的「合并方式」分组（全部/按文件/按文件夹）。
                     IReadOnlyList<PdfMergePlan> mergePlans = _settings.MergePdfByInfo1
                         ? Info1PathHelper.BuildInfo1MergePlans(selected, mergeInputs, GetOutputDirectory, _settings)
-                        : PdfDocumentService.PlanMerges(
+                        : PdfMergePlanner.Plan(
+                            selected,
                             mergeInputs,
+                            _settings.MergePdfMode,
+                            GetOutputDirectory,
+                            ResolveMergeSourcePath,
                             _mergedOutputPath,
-                            _settings.MergePdfByPaperSize,
-                            // 合并 PDF 始终避开已有文件（已存在则加 _1、_2…），不再覆盖上一次的合并结果。
-                            avoidExistingFiles: true);
+                            _settings.MergePdfByPaperSize);
                     foreach (var mergePlan in mergePlans)
                     {
                         PdfDocumentService.Merge(
@@ -2514,6 +2515,43 @@ public sealed partial class BatchPlotForm : Window
                 }
             }
 
+            // 双格式附件：PDF 已出好（含合并）后再补 DWF / DXF。
+            // 附件按最终 PDF 路径换扩展名定位，因此合并时的临时目录、信息1 分文件夹、指定文件夹都不影响；
+            // 附件失败只汇总提示，不回滚已经出好的 PDF。
+            if (printed == selected.Count)
+            {
+                if (dualDwf)
+                {
+                    _statusLabel.Text = "正在输出 DWF...";
+                    progress?.SetPhase("正在输出 DWF…", "PDF+DWF：按 DWF 绘图仪再出一遍，文件名与 PDF 相同。");
+                    PumpMessages();
+                    PrepareCustomPaperRegistrations(selected, _dwfPlotDevice);
+                    failed.AddRange(DualFormatOutput.ExportDwf(
+                        selected,
+                        originalOutputPaths,
+                        _dwfPlotDevice,
+                        style,
+                        _currentDocument,
+                        _settings,
+                        null,
+                        _printCts.Token));
+                }
+
+                if (dualDxf)
+                {
+                    _statusLabel.Text = "正在输出 DXF...";
+                    progress?.SetPhase("正在输出 DXF…", "PDF+DXF：按图框拆图后逐个转成 DXF，文件名与 PDF 相同。");
+                    PumpMessages();
+                    failed.AddRange(DualFormatOutput.ExportDxf(
+                        selected,
+                        originalOutputPaths,
+                        _currentDocument,
+                        _settings,
+                        null,
+                        _printCts.Token));
+                }
+            }
+
             var printLogPath = SavePrintLogIfEnabled();
             var printLogText = string.IsNullOrWhiteSpace(printLogPath) ? "" : $"\n日志: {printLogPath}";
             _statusLabel.Text = $"完成，共 {printed} 张";
@@ -2528,6 +2566,7 @@ public sealed partial class BatchPlotForm : Window
                 summary += "\n\n失败项:\n" + string.Join("\n", failed);
             }
 
+            summary += PlotOutputFormats.CompanionNote(outputFormat);
             summary += StampSkipNotices.BuildSummaryText();
 
             CloseProgressUi();
@@ -2768,6 +2807,18 @@ public sealed partial class BatchPlotForm : Window
             AppendLog("INFO", "AutoCAD 自定义纸张关联刷新: " + result.AttachmentMessage);
         }
 #endif
+    }
+
+    /// <summary>「按文件合并」用的源 DWG 路径：清单行优先，当前图未保存时退到当前文档，再退到文档名。</summary>
+    private string ResolveMergeSourcePath(PlotJob job)
+    {
+        if (!string.IsNullOrWhiteSpace(job.SourceFile))
+        {
+            return job.SourceFile;
+        }
+
+        var documentPath = _currentDocument.Database.Filename;
+        return string.IsNullOrWhiteSpace(documentPath) ? _currentDocument.Name ?? "" : documentPath;
     }
 
     private string GetAutomaticMergedOutputPath(IReadOnlyList<PlotJob> selected)
