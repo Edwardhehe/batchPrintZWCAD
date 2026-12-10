@@ -42,6 +42,13 @@ public static class DualFormatOutput
         }
 
         var previousPaths = jobs.ToDictionary(job => job, job => job.OutputPath);
+        // PDF 那一遍已经盖过章。DWF 不是 PDF，再走盖章只会给每张图追加「未盖章」。
+        var plotSignature = settings.PlotSignatureEnabled;
+        var plotStamp = settings.PlotStampEnabled;
+        var plotQrCode = settings.PlotQrCodeEnabled;
+        settings.PlotSignatureEnabled = false;
+        settings.PlotStampEnabled = false;
+        settings.PlotQrCodeEnabled = false;
         try
         {
             foreach (var job in jobs)
@@ -64,6 +71,9 @@ public static class DualFormatOutput
         }
         finally
         {
+            settings.PlotSignatureEnabled = plotSignature;
+            settings.PlotStampEnabled = plotStamp;
+            settings.PlotQrCodeEnabled = plotQrCode;
             foreach (var pair in previousPaths)
             {
                 pair.Key.OutputPath = pair.Value;

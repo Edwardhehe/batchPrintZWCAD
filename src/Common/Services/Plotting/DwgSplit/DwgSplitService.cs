@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -112,11 +112,18 @@ public static class DwgSplitService
         Action<PlotJob>? beforeJob = null,
         string? customOutputDirectory = null,
         string? sourceSubfolder = null,
-        IReadOnlyDictionary<PlotJob, string>? explicitOutputPaths = null)
+        IReadOnlyDictionary<PlotJob, string>? explicitOutputPaths = null,
+        DwgVersion? saveVersion = null)
     {
         var results = new List<SplitResult>();
-        // 保存版本整批只解析一次：DwgVersion 随宿主 SDK 变，逐张解析没有意义，也避免中途被改设置影响半批。
-        var saveVersion = OutputSaveVersion.Resolve(settings?.DwgOutputSaveVersion);
+        // 未指定时用设置里的 DWG 档。PDF+DXF 的临时 DWG 会显式传入 Current，避免被 DWG 档位提前降级。
+        var effectiveSaveVersion = saveVersion ?? OutputSaveVersion.Resolve(settings?.DwgOutputSaveVersion);
+        if (saveVersion == null)
+        {
+            BatchPlotLogger.AddPending(
+                "INFO",
+                "DWG 保存版本：" + OutputSaveVersion.DescribeActual(settings?.DwgOutputSaveVersion));
+        }
         Dictionary<PlotJob, string> outputPaths;
         HashSet<string> batchSourcePaths;
         try
@@ -133,6 +140,10 @@ public static class DwgSplitService
                 sourceSubfolder: sourceSubfolder,
                 explicitOutputPaths: explicitOutputPaths,
                 batchSourcePaths: batchSourcePaths);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -170,7 +181,7 @@ public static class DwgSplitService
                                 temporaryPath,
                                 job,
                                 result,
-                                saveVersion);
+                                effectiveSaveVersion);
                         }
                         else
                         {
@@ -180,10 +191,14 @@ public static class DwgSplitService
                                 temporaryPath,
                                 job,
                                 result,
-                                saveVersion);
+                                effectiveSaveVersion);
                         }
                     });
                 result.OutputPath = outputPath;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

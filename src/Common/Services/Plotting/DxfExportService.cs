@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -47,7 +47,17 @@ public static class DxfExportService
         }
 
         // DXF 保存版本整批只解析一次：R12/2000 是 ASCII DXF、不支持 Unicode，不能逐张换档。
+        // 临时 DWG 固定当前版本，避免用户把 DWG 档选低之后，DXF 在转存前就丢了对象。
         var dxfVersion = OutputSaveVersion.Resolve(settings?.DxfOutputSaveVersion);
+        BatchPlotLogger.AddPending(
+            "INFO",
+            "DXF 保存版本：" + OutputSaveVersion.DescribeActual(settings?.DxfOutputSaveVersion));
+        if (OutputSaveVersion.IsLegacyNonUnicodeDxf(settings?.DxfOutputSaveVersion))
+        {
+            BatchPlotLogger.AddPending(
+                "WARN",
+                "DXF 保存版本为 R12 或 AutoCAD 2000，不支持 Unicode，中文可能乱码。");
+        }
         var temporaryDirectory = Path.Combine(
             Path.GetTempPath(),
             "ZwcadBatchPlot",
@@ -75,7 +85,8 @@ public static class DxfExportService
                 settings,
                 wrappedBeforeJob,
                 customOutputDirectory: temporaryDirectory,
-                explicitOutputPaths: temporaryPaths);
+                explicitOutputPaths: temporaryPaths,
+                saveVersion: DwgVersion.Current);
 
             foreach (var split in splitResults)
             {
@@ -211,12 +222,24 @@ public static class DxfExportService
                     continue;
                 }
 
-                // 参数按声明类型就地取值：编译期不依赖宿主的具体重载签名。
+                // 填不出的参数就换下一个重载，不要塞 new object() 或默认 0（精度 0 会写出没有小数的 DXF）。
                 var arguments = new object[parameters.Length];
                 arguments[0] = outputPath;
+                var usable = true;
                 for (var index = 1; index < parameters.Length; index++)
                 {
-                    arguments[index] = BuildDxfOutArgument(parameters[index].ParameterType, dxfVersion) ?? new object();
+                    if (!TryBuildDxfOutArgument(parameters[index].ParameterType, dxfVersion, out var argument))
+                    {
+                        usable = false;
+                        break;
+                    }
+
+                    arguments[index] = argument!;
+                }
+
+                if (!usable)
+                {
+                    continue;
                 }
 
                 try
@@ -238,24 +261,44 @@ public static class DxfExportService
         return false;
     }
 
-    private static object? BuildDxfOutArgument(Type parameterType, DwgVersion dxfVersion)
+    /// <summary>
+    /// 为 DxfOut 的一个参数取值。int/short 按小数精度 16 填写，这是宿主常用的完整精度。
+    /// 认不出的类型返回 false，调用方跳过该重载。
+    /// </summary>
+    private static bool TryBuildDxfOutArgument(Type parameterType, DwgVersion dxfVersion, out object? argument)
     {
         if (parameterType == typeof(string))
         {
-            return "";
+            argument = "";
+            return true;
         }
 
         if (parameterType == typeof(bool))
         {
+            argument = true;
             return true;
         }
 
         if (parameterType == typeof(DwgVersion))
         {
-            return dxfVersion;
+            argument = dxfVersion;
+            return true;
         }
 
-        return parameterType.IsValueType ? Activator.CreateInstance(parameterType) : null;
+        if (parameterType == typeof(int))
+        {
+            argument = 16;
+            return true;
+        }
+
+        if (parameterType == typeof(short))
+        {
+            argument = (short)16;
+            return true;
+        }
+
+        argument = null;
+        return false;
     }
 
     /// <summary>

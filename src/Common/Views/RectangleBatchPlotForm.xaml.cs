@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -2493,7 +2493,7 @@ public sealed partial class RectangleBatchPlotForm : Window
             }
 
             _status.Text = $"完成，共 {selected.Count} 张";
-            AppendPrintLog("INFO", $"通用型批量打印完成；成功={selected.Count}；失败=0");
+            AppendPrintLog("INFO", $"通用型批量打印完成；成功={selected.Count}；附件失败={extraFailures.Count}");
             var printLogPath = SavePrintLog();
             var printLogText = BuildLogText(printLogPath);
             CloseProgressUi();
@@ -2503,7 +2503,7 @@ public sealed partial class RectangleBatchPlotForm : Window
                 (mergePdf
                     ? $"打印并合并完成，共 {selected.Count} 张，生成 {mergedOutputPaths.Count} 个 PDF。\n{string.Join("\n", mergedOutputPaths)}{printLogText}"
                     : $"打印完成，共 {selected.Count} 张。\n{directory}{printLogText}")
-                + PlotOutputFormats.CompanionNote(outputFormat)
+                + (extraFailures.Count == 0 ? PlotOutputFormats.CompanionNote(outputFormat) : "")
                 + (extraFailures.Count == 0 ? "" : "\n附件失败:\n" + string.Join("\n", extraFailures))
                 + stampNoticeText,
                 Title,

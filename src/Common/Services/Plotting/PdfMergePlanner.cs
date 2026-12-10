@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -24,7 +24,10 @@ public static class PdfMergePlanner
     /// jobs 与 inputs 必须一一对应（调用方按同一清单顺序构造）。
     /// </summary>
     /// <param name="mode">合并方式；<see cref="PlotMergeMode.All"/> 时完全走原有单文件合并计划。</param>
-    /// <param name="getOutputDirectory">取某张图的输出目录（已含保存路径模式与信息1路由）。</param>
+    /// <param name="getOutputDirectory">
+    /// 取某张图的正式输出目录（已含保存路径模式与信息1路由）。
+    /// 合并且不保留单页时，job.OutputPath 会被改到临时目录，分组和落盘都不能用它。
+    /// </param>
     /// <param name="getSourcePath">取某张图所属源 DWG 路径，用于「按文件合并」分组。</param>
     /// <param name="allOutputPath">「全部合并」时的目标文件路径。</param>
     public static IReadOnlyList<PdfMergePlan> Plan(
@@ -100,12 +103,16 @@ public static class PdfMergePlanner
         return plans;
     }
 
+    /// <summary>
+    /// 正式输出目录。合并且不保留单页时 job.OutputPath 指向临时目录，
+    /// 用它做分组键或合并落盘，合并 PDF 会在打印结束时被删掉。
+    /// </summary>
     private static string ResolveDirectory(PlotJob job, Func<PlotJob, string> getOutputDirectory)
     {
-        var directory = Path.GetDirectoryName(job.OutputPath ?? "");
+        var directory = getOutputDirectory(job);
         if (string.IsNullOrWhiteSpace(directory))
         {
-            directory = getOutputDirectory(job);
+            directory = Path.GetDirectoryName(job.OutputPath ?? "");
         }
 
         if (string.IsNullOrWhiteSpace(directory))

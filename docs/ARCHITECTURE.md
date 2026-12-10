@@ -1,4 +1,4 @@
-﻿# LA批量打印架构文档
+# LA批量打印架构文档
 
 > 产品名 **LA批量打印**，覆盖 ZWCAD 与 AutoCAD 双平台，当前版本 **1.15.8**。  
 > 本文档反映当前实现：图框库（含日期/版次/阶段/信息可选字段）、动态块按「块名+可见性名」识别、图框块任意比例与固定图框长宽比选纸、矩形框比例列表、图号重排、CSV 导出、PDF/PNG/JPG/DWF/DWG 多格式输出（含 PDF+DWF、PDF+DXF 双格式）、自有栅格绘图仪、所选格式预览、随包 PIA2 模板、另存副本式 DWG 拆图、纸面 1mm 外边框内退等。
@@ -445,7 +445,7 @@ PlotterService.PlotMany(Jobs, deviceName, styleSheet, settings)
 | JPG | `LA_jpg.pc3` | `LA_jpg.pc5` | 像素 | 毫米 | 只接受插件自有设备，不使用 CAD 自带 JPG 设备兜底 |
 | DWF | 优先 `LA_dwf.pc3` | 优先 `LA_dwf.pc5` | 毫米 | 毫米 | 优先插件设备，兼容 CAD 原生 DWF 设备 |
 | PDF+DWF | `LA_pdf` → `LA_dwf` | `LA_pdf` → `LA_dwf` | 毫米 | 毫米 | 先按 PDF 出图（合并/签章/二维码照常），全部成功后再按 DWF 设备出同名 `.dwf` |
-| PDF+DXF | `LA_pdf` + 拆图内核 | `LA_pdf` + 拆图内核 | 毫米 | 毫米 | 先按 PDF 出图，全部成功后再用 `DwgSplitService` 拆临时 DWG 并逐个转成同名 `.dxf` |
+| PDF+DXF | `LA_pdf` + 拆图内核 | `LA_pdf` + 拆图内核 | 毫米 | 毫米 | 先按 PDF 出图，全部成功后再用 `DwgSplitService` 按当前版本拆临时 DWG，再按 DXF 档位另存同名 `.dxf` |
 | DWG | 无绘图仪 | 无绘图仪 | 不适用 | 不适用 | 由 `DwgSplitService` 拆分；不提供打印预览 |
 
 #### 设备安装、枚举与预览
@@ -664,7 +664,7 @@ PdfDocumentService.Merge(pdfFiles, outputPath)
 | 环节 | 使用哪一档 | 代码位置 |
 |------|-----------|---------|
 | 输出格式 = DWG（按图框拆图） | `DwgOutputSaveVersion` | `DwgSplitService.SplitMany` → `DwgModelSplitter` / `DwgPaperSplitter` 的 `SaveAs` |
-| 输出格式 = PDF+DXF 的附件 | `DxfOutputSaveVersion` | `DxfExportService` 的 `SaveAs` / `DxfOut` |
+| 输出格式 = PDF+DXF 的附件 | `DxfOutputSaveVersion` | 临时 DWG 固定 `DwgVersion.Current`，最终 `DxfExportService` 的 `SaveAs` / `DxfOut` 才用 DXF 档 |
 
 - 存字符串而非枚举：`DwgVersion` 是 ObjectARX 内部版本号，跨宿主不稳定；人话字符串永远可读可迁移。
 - 按成员名反射取 `DwgVersion`：老宿主 SDK 里没有 AC1027/AC1032 时自动退回 `DwgVersion.Current`，
@@ -683,6 +683,7 @@ PdfDocumentService.Merge(pdfFiles, outputPath)
 | 按文件夹合并 | 每张图的输出目录 | 每个目录一个 `目录名_合并.pdf` |
 
 优先级：`按信息1分组合并` > `合并方式` > `按纸张大小合并`（后者在每组内部再细分）。
+按文件、按文件夹的分组和落盘使用调用方传入的正式输出目录，不用 `job.OutputPath`。合并且不保留单页时，后者指向临时目录，打印结束会被删除。
 组名均与已有文件避让（`_1`、`_2`…），`指定文件夹` 模式下不同源图落到同一目录时共用整批预占集合，不会互相覆盖。
 
 ---

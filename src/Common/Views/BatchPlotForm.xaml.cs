@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -2518,10 +2518,11 @@ public sealed partial class BatchPlotForm : Window
                 }
             }
 
-            // 双格式附件：PDF 已出好（含合并）后再补 DWF / DXF。
-            // 附件按最终 PDF 路径换扩展名定位，因此合并时的临时目录、信息1 分文件夹、指定文件夹都不影响；
-            // 附件失败只汇总提示，不回滚已经出好的 PDF。
-            if (printed == selected.Count)
+            // 双格式附件：PDF 已全部印出后再补 DWF / DXF。
+            // 附件按打印前的正式路径换扩展名，不进合并用的临时目录。
+            // 附件失败单独列出，不计入 PDF 失败张数，也不回滚已经出好的 PDF。
+            var companionFailures = new List<string>();
+            if ((dualDwf || dualDxf) && printed == selected.Count)
             {
                 if (dualDwf)
                 {
@@ -2529,7 +2530,7 @@ public sealed partial class BatchPlotForm : Window
                     progress?.SetPhase("正在输出 DWF…", "PDF+DWF：按 DWF 绘图仪再出一遍，文件名与 PDF 相同。");
                     PumpMessages();
                     PrepareCustomPaperRegistrations(selected, _dwfPlotDevice);
-                    failed.AddRange(DualFormatOutput.ExportDwf(
+                    companionFailures.AddRange(DualFormatOutput.ExportDwf(
                         selected,
                         originalOutputPaths,
                         _dwfPlotDevice,
@@ -2545,7 +2546,7 @@ public sealed partial class BatchPlotForm : Window
                     _statusLabel.Text = "正在输出 DXF...";
                     progress?.SetPhase("正在输出 DXF…", "PDF+DXF：按图框拆图后逐个转成 DXF，文件名与 PDF 相同。");
                     PumpMessages();
-                    failed.AddRange(DualFormatOutput.ExportDxf(
+                    companionFailures.AddRange(DualFormatOutput.ExportDxf(
                         selected,
                         originalOutputPaths,
                         _currentDocument,
@@ -2553,6 +2554,11 @@ public sealed partial class BatchPlotForm : Window
                         null,
                         _printCts.Token));
                 }
+            }
+
+            foreach (var extra in companionFailures)
+            {
+                AppendLog("ERROR", extra);
             }
 
             var printLogPath = SavePrintLogIfEnabled();
@@ -2569,11 +2575,24 @@ public sealed partial class BatchPlotForm : Window
                 summary += "\n\n失败项:\n" + string.Join("\n", failed);
             }
 
-            summary += PlotOutputFormats.CompanionNote(outputFormat);
+            if (companionFailures.Count > 0)
+            {
+                summary += "\n\n附件失败:\n" + string.Join("\n", companionFailures);
+            }
+            else if ((dualDwf || dualDxf) && printed == selected.Count)
+            {
+                summary += PlotOutputFormats.CompanionNote(outputFormat);
+            }
+
             summary += StampSkipNotices.BuildSummaryText();
 
             CloseProgressUi();
-            System.Windows.MessageBox.Show(this, summary, "批量打印", MessageBoxButton.OK, failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            System.Windows.MessageBox.Show(
+                this,
+                summary,
+                "批量打印",
+                MessageBoxButton.OK,
+                failed.Count > 0 || companionFailures.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
 
             if (!mergePdf && printed > 0 && _settings.OpenOutputDirectoryAfterBatchPrint)
             {

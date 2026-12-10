@@ -33,6 +33,7 @@ internal static class Program
 
         var mainDll = Path.Combine(repoRoot, "bin", "BatchPlotter.dll");
         RunFunctionalChecks(mainDll);
+        RunMergePlannerChecks(mainDll);
 
         RunStructureChecks(new[]
         {
@@ -329,6 +330,213 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// 合并计划不打开 PDF、也不需要 CAD。用临时目录冒充「合并且不保留单页」时被改写的 OutputPath，
+    /// 断言按文件/按文件夹落在 getOutputDirectory，全部合并仍用预先算好的正式路径。
+    /// </summary>
+    private static void RunMergePlannerChecks(string dllPath)
+    {
+        Console.WriteLine("\n== PDF 合并计划（bin\\BatchPlotter.dll）==");
+        var asm = Assembly.LoadFrom(dllPath);
+        var plannerT = asm.GetType("ZwcadBatchPlot.PdfMergePlanner")
+                       ?? throw new InvalidOperationException("找不到 PdfMergePlanner");
+        var jobT = asm.GetType("ZwcadBatchPlot.PlotJob")
+                   ?? throw new InvalidOperationException("找不到 PlotJob");
+        var inputT = asm.GetType("ZwcadBatchPlot.PdfMergeInput")
+                     ?? throw new InvalidOperationException("找不到 PdfMergeInput");
+        var modeT = asm.GetType("ZwcadBatchPlot.PlotMergeMode")
+                    ?? throw new InvalidOperationException("找不到 PlotMergeMode");
+        var versionT = asm.GetType("ZwcadBatchPlot.OutputSaveVersion")
+                       ?? throw new InvalidOperationException("找不到 OutputSaveVersion");
+        var plan = plannerT.GetMethod("Plan", BindingFlags.Public | BindingFlags.Static)
+                   ?? throw new InvalidOperationException("找不到 PdfMergePlanner.Plan");
+        var normalize = versionT.GetMethod("Normalize", BindingFlags.Public | BindingFlags.Static)
+                        ?? throw new InvalidOperationException("找不到 OutputSaveVersion.Normalize");
+
+        var root = Path.Combine(Path.GetTempPath(), "la-merge-planner-" + Guid.NewGuid().ToString("N"));
+        var tempDir = Path.Combine(root, "temp");
+        var dirA = Path.Combine(root, "FolderA");
+        var dirB = Path.Combine(root, "FolderB");
+        Directory.CreateDirectory(tempDir);
+        Directory.CreateDirectory(dirA);
+        Directory.CreateDirectory(dirB);
+        var sourceA = Path.Combine(root, "Alpha.dwg");
+        var sourceB = Path.Combine(root, "Beta.dwg");
+        File.WriteAllText(sourceA, "A");
+        File.WriteAllText(sourceB, "B");
+
+        object NewJob(string source, string outputPath)
+        {
+            var job = Activator.CreateInstance(jobT)!;
+            jobT.GetProperty("SourceFile")!.SetValue(job, source);
+            jobT.GetProperty("OutputPath")!.SetValue(job, outputPath);
+            jobT.GetProperty("DrawingNumber")!.SetValue(job, "D");
+            jobT.GetProperty("Title")!.SetValue(job, "T");
+            return job;
+        }
+
+        object NewInput(string path) => Activator.CreateInstance(inputT, path, "bookmark", "", 0d, 0d)!;
+
+        object MakeList(Type element, params object[] items)
+        {
+            var listT = typeof(List<>).MakeGenericType(element);
+            var list = Activator.CreateInstance(listT)!;
+            var add = listT.GetMethod("Add")!;
+            foreach (var item in items)
+            {
+                add.Invoke(list, new[] { item });
+            }
+
+            return list;
+        }
+
+        Delegate JobFunc(Func<object, string> inner)
+        {
+            var funcT = typeof(Func<,>).MakeGenericType(jobT, typeof(string));
+            var box = new ResolverBox(inner);
+            return Delegate.CreateDelegate(
+                funcT,
+                box,
+                typeof(ResolverBox).GetMethod(nameof(ResolverBox.Invoke))!.MakeGenericMethod(jobT));
+        }
+
+        var directories = new Dictionary<object, string>();
+        string DirectoryOf(object job) => directories[job];
+        string SourceOf(object job) => (string)jobT.GetProperty("SourceFile")!.GetValue(job)!;
+
+        List<string> InvokePlan(object jobs, object inputs, int mode, string allOutput, bool byPaper)
+        {
+            var raw = plan.Invoke(null, new object?[]
+            {
+                jobs,
+                inputs,
+                Enum.ToObject(modeT, mode),
+                JobFunc(DirectoryOf),
+                JobFunc(SourceOf),
+                allOutput,
+                byPaper
+            })!;
+            var paths = new List<string>();
+            foreach (var item in (System.Collections.IEnumerable)raw)
+            {
+                paths.Add((string)item.GetType().GetProperty("OutputPath")!.GetValue(item)!);
+            }
+
+            return paths;
+        }
+
+        try
+        {
+            Check("全部合并忽略临时 OutputPath，仍写到预先算好的正式路径", () =>
+            {
+                var job1 = NewJob(sourceA, Path.Combine(tempDir, "00001.pdf"));
+                var job2 = NewJob(sourceB, Path.Combine(tempDir, "00002.pdf"));
+                directories[job1] = dirA;
+                directories[job2] = dirB;
+                var allOutput = Path.Combine(dirA, "Alpha_合并.pdf");
+                var paths = InvokePlan(
+                    MakeList(jobT, job1, job2),
+                    MakeList(inputT, NewInput("a.pdf"), NewInput("b.pdf")),
+                    0,
+                    allOutput,
+                    false);
+                return paths.Count == 1
+                       && string.Equals(Path.GetFullPath(paths[0]), Path.GetFullPath(allOutput), StringComparison.OrdinalIgnoreCase)
+                       && paths[0].IndexOf(tempDir, StringComparison.OrdinalIgnoreCase) < 0;
+            });
+
+            Check("按文件合并：临时目录里的两张图分别落到各自正式目录", () =>
+            {
+                var job1 = NewJob(sourceA, Path.Combine(tempDir, "00001.pdf"));
+                var job2 = NewJob(sourceB, Path.Combine(tempDir, "00002.pdf"));
+                directories[job1] = dirA;
+                directories[job2] = dirB;
+                var paths = InvokePlan(
+                    MakeList(jobT, job1, job2),
+                    MakeList(inputT, NewInput("a.pdf"), NewInput("b.pdf")),
+                    1,
+                    Path.Combine(dirA, "ignored.pdf"),
+                    false);
+                var expectedA = Path.GetFullPath(Path.Combine(dirA, "Alpha_合并.pdf"));
+                var expectedB = Path.GetFullPath(Path.Combine(dirB, "Beta_合并.pdf"));
+                var actual = new HashSet<string>(paths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+                return actual.Count == 2 && actual.Contains(expectedA) && actual.Contains(expectedB);
+            });
+
+            Check("按文件夹合并：OutputPath 同在临时目录时仍按正式目录分成两份", () =>
+            {
+                var job1 = NewJob(sourceA, Path.Combine(tempDir, "00001.pdf"));
+                var job2 = NewJob(sourceB, Path.Combine(tempDir, "00002.pdf"));
+                directories[job1] = dirA;
+                directories[job2] = dirB;
+                var paths = InvokePlan(
+                    MakeList(jobT, job1, job2),
+                    MakeList(inputT, NewInput("a.pdf"), NewInput("b.pdf")),
+                    2,
+                    Path.Combine(dirA, "ignored.pdf"),
+                    false);
+                var expectedA = Path.GetFullPath(Path.Combine(dirA, "FolderA_合并.pdf"));
+                var expectedB = Path.GetFullPath(Path.Combine(dirB, "FolderB_合并.pdf"));
+                var actual = new HashSet<string>(paths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+                return actual.Count == 2 && actual.Contains(expectedA) && actual.Contains(expectedB);
+            });
+
+            Check("正式目录已有同名合并 PDF 时顺延 _1，不覆盖", () =>
+            {
+                var existing = Path.Combine(dirA, "Alpha_合并.pdf");
+                File.WriteAllText(existing, "old");
+                var job1 = NewJob(sourceA, Path.Combine(tempDir, "00001.pdf"));
+                directories[job1] = dirA;
+                var paths = InvokePlan(
+                    MakeList(jobT, job1),
+                    MakeList(inputT, NewInput("a.pdf")),
+                    1,
+                    Path.Combine(dirA, "ignored.pdf"),
+                    false);
+                return paths.Count == 1
+                       && string.Equals(
+                           Path.GetFullPath(paths[0]),
+                           Path.GetFullPath(Path.Combine(dirA, "Alpha_合并_1.pdf")),
+                           StringComparison.OrdinalIgnoreCase)
+                       && File.Exists(existing)
+                       && File.ReadAllText(existing) == "old";
+            });
+
+            Check("任务数与 PDF 数不一致时拒绝合并", () =>
+            {
+                var job1 = NewJob(sourceA, Path.Combine(tempDir, "00001.pdf"));
+                directories[job1] = dirA;
+                return ExpectInvalidOperation(() => InvokePlan(
+                    MakeList(jobT, job1),
+                    MakeList(inputT, NewInput("a.pdf"), NewInput("b.pdf")),
+                    0,
+                    Path.Combine(dirA, "Alpha_合并.pdf"),
+                    false));
+            });
+
+            Check("保存版本空串和乱写都回到当前 CAD 版本", () =>
+            {
+                var follow = (string)normalize.Invoke(null, new object?[] { "" })!;
+                var garbage = (string)normalize.Invoke(null, new object?[] { "不存在的版本" })!;
+                var kept = (string)normalize.Invoke(null, new object?[] { "AutoCAD 2013" })!;
+                return follow == "当前 CAD 版本"
+                       && garbage == "当前 CAD 版本"
+                       && kept == "AutoCAD 2013";
+            });
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, true);
+            }
+            catch
+            {
+                // 自检目录清不掉不影响判定。
+            }
+        }
+    }
+
     private static void RunStructureChecks(string[] dllPaths)
     {
         Console.WriteLine("\n== 结构冒烟（字节级扫描四个编译目标）==");
@@ -337,7 +545,8 @@ internal static class Program
             "DwgSplitBatchPathGuard",
             "PlanBatchOutputPaths",
             "CollectBatchSourcePaths",
-            "ValidateBatchOutputPaths"
+            "ValidateBatchOutputPaths",
+            "PdfMergePlanner"
         };
         var utf16Marker = Encoding.Unicode.GetBytes("拆图输出路径不能与本批源 DWG 相同: ");
 
