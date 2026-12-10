@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "1.15.14",
+    [string]$Version = "1.15.15",
     [string]$ZwcadOutput,
     [string]$Zwcad2024Output,
     [string]$LegacyAcadOutput,
