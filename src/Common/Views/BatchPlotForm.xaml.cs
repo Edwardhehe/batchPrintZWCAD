@@ -66,6 +66,11 @@ public sealed partial class BatchPlotForm : Window
     private HashSet<string> _duplicateDrawingNumbers = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _duplicateTitles = new(StringComparer.OrdinalIgnoreCase);
     private bool _styleSelectionReady;
+    /// <summary>
+    /// 用户对「合并 PDF」的勾选偏好。PDF+DWF / PDF+DXF 固定单页输出时会置灰并取消勾选，
+    /// 偏好单独记住，切回 PDF 时恢复，避免切换一次格式就丢掉用户的勾选。
+    /// </summary>
+    private bool _mergePdfPreferred;
 
     /// <summary>原 _plotOnlyControls：非 DWG 输出格式时才启用。</summary>
     private readonly UIElement[] _plotOnlyControls = default!;
@@ -86,7 +91,8 @@ public sealed partial class BatchPlotForm : Window
         };
 
         // 首次使用默认为关闭；之后恢复用户上一次操作，避免每次重复勾选。
-        _mergePdfCheckBox.IsChecked = _settings.MergePdf;
+        _mergePdfPreferred = _settings.MergePdf;
+        _mergePdfCheckBox.IsChecked = _mergePdfPreferred;
         // [二开-B] 恢复"按信息1分文件夹"勾选状态
         _groupByInfo1FolderCheckBox.IsChecked = _settings.GroupPdfByInfo1Folder;
         _plotSignatureCheckBox.IsChecked = _settings.PlotSignatureEnabled;
@@ -2090,7 +2096,8 @@ public sealed partial class BatchPlotForm : Window
         _settings.DxfOutputSaveVersion = updated.DxfOutputSaveVersion;
         // [二开-B] 同步主面板"按信息1分文件夹"勾选状态
         _groupByInfo1FolderCheckBox.IsChecked = updated.GroupPdfByInfo1Folder;
-        _mergePdfCheckBox.IsChecked = updated.MergePdf;
+        _mergePdfPreferred = updated.MergePdf;
+        ApplyMergePdfAvailability(captureCurrent: false);
         SyncPlotStampCheckBoxes();
     }
 
@@ -2149,7 +2156,9 @@ public sealed partial class BatchPlotForm : Window
         SortAndRefreshOutputPaths();
         // 保存策略已经决定每张图的最终目录；合并 PDF 直接放到同一目录，
         // 并使用源 CAD 文件名，不再重复询问用户保存位置。
-        _mergedOutputPath = IsPdfOutput && _mergePdfCheckBox.IsChecked == true
+        // PDF+DWF / PDF+DXF 固定单页输出，合并勾选在此不生效。
+        _mergedOutputPath = PlotOutputFormats.SupportsMergePdf(SelectedOutputFormat)
+                            && _mergePdfCheckBox.IsChecked == true
             ? GetAutomaticMergedOutputPath(selected)
             : "";
         foreach (var directory in selected
@@ -2325,7 +2334,7 @@ public sealed partial class BatchPlotForm : Window
             ? System.Windows.Visibility.Visible
             : System.Windows.Visibility.Collapsed;
         _styleSettingsButton.IsEnabled = plotOutput && _styleCombo.SelectedIndex >= 0;
-        _mergePdfCheckBox.IsEnabled = IsPdfOutput;
+        ApplyMergePdfAvailability();
         _plotSignatureCheckBox.IsEnabled = IsPdfOutput;
         _plotStampCheckBox.IsEnabled = IsPdfOutput;
         _plotQrCodeCheckBox.IsEnabled = IsPdfOutput;
@@ -2337,6 +2346,33 @@ public sealed partial class BatchPlotForm : Window
         _outputNameColumn.Header = PlotOutputFormats.PrimaryFormatName(SelectedOutputFormat) + "文件名";
 
         SortAndRefreshOutputPaths();
+    }
+
+    /// <summary>
+    /// 「合并 PDF」是否可用。双格式（PDF+DWF / PDF+DXF）固定按单页输出：附件按单页 PDF 的基名生成，
+    /// 合并后没有可对应的单页名，因此合并控件置灰并取消勾选；用户的勾选偏好留在
+    /// <see cref="_mergePdfPreferred"/>，切回 PDF 时自动恢复。
+    /// </summary>
+    /// <param name="captureCurrent">
+    /// true 时先把当前控件的勾选记为偏好（格式切换用）；从设置文件回读时传 false，
+    /// 避免刚读进来的值被上一次的勾选盖掉。
+    /// </param>
+    private void ApplyMergePdfAvailability(bool captureCurrent = true)
+    {
+        if (_mergePdfCheckBox == null)
+        {
+            return;
+        }
+
+        // 离开可合并格式前先记下当前勾选，避免「刚勾上就切格式」把偏好丢掉。
+        if (captureCurrent && _mergePdfCheckBox.IsEnabled)
+        {
+            _mergePdfPreferred = _mergePdfCheckBox.IsChecked == true;
+        }
+
+        var supported = PlotOutputFormats.SupportsMergePdf(SelectedOutputFormat);
+        _mergePdfCheckBox.IsEnabled = supported;
+        _mergePdfCheckBox.IsChecked = supported && _mergePdfPreferred;
     }
 
     private void ExecutePendingPrint()
@@ -2961,7 +2997,10 @@ public sealed partial class BatchPlotForm : Window
         var device = AcadPlotterInstaller.PreferredPdfPlotter;
         var style = PlotStyleManager.NormalizeStyleName(_styleCombo.SelectedItem?.ToString());
         var styleSheet = string.IsNullOrEmpty(style) ? _settings.LastStyleSheet : style;
-        var mergePdf = _mergePdfCheckBox.IsChecked == true;
+        var mergePdf = _mergePdfCheckBox.IsEnabled
+            ? _mergePdfCheckBox.IsChecked == true
+            : _mergePdfPreferred;
+        _mergePdfPreferred = mergePdf;
         var leaveMargin = _leaveMarginCheckBox.IsChecked == true;
         var marginMm = ReadMarginValue(_marginInput);
         var plotSignature = _plotSignatureCheckBox.IsChecked == true;

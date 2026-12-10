@@ -42,6 +42,16 @@ public static class PlotOutputFormats
     /// <summary>是否只出 DWF（单格式 DWF，双格式之外）。</summary>
     public static bool IsDwfOnly(string? format) => Same(format, Dwf);
 
+    /// <summary>
+    /// 该格式下「合并 PDF」是否可用。
+    /// 双格式固定按单页出：附件按单页 PDF 的基名生成，合并后没有可对应的单页名，
+    /// 会出现「一个合并 PDF + 一批以单页命名的附件」，因此这两个格式下禁用合并。
+    /// </summary>
+    public static bool SupportsMergePdf(string? format)
+    {
+        return IsPdfPrimary(format) && !IncludesDwfCompanion(format) && !IncludesDxfCompanion(format);
+    }
+
     /// <summary>主输出的扩展名（含点）。双格式以 PDF 为准。</summary>
     public static string PrimaryExtension(string? format)
     {

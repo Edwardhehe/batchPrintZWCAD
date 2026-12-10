@@ -146,7 +146,7 @@
                         ToolTip="点击后打开资源管理器选择「指定文件夹」的目录；不改则直接沿用上次选中的文件夹（为空时自动用「源文件路径/PDF」）。" />
                 <CheckBox x:Name="_mergePdfCheckBox" Content="合并 PDF" VerticalAlignment="Center"
                           Margin="12,0,12,0"
-                          ToolTip="勾选后合并临时单页；合并粒度（全部/按文件/按文件夹）、文件名书签和按纸张大小分开合并都在批量打印设置里配置。" />
+                          ToolTip="勾选后合并临时单页；合并粒度（全部/按文件/按文件夹）、文件名书签和按纸张大小分开合并都在批量打印设置里配置。PDF+DWF / PDF+DXF 固定按单页输出，不能合并。" />
                 <!-- [二开-B] 新增：主面板"按信息1分文件夹"开关（勾选后单张 PDF 落入信息1子文件夹） -->
                 <CheckBox x:Name="_groupByInfo1FolderCheckBox" Content="按信息1分文件夹" VerticalAlignment="Center"
                           Margin="4,0,12,0"

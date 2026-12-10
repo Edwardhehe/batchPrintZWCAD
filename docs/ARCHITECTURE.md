@@ -444,7 +444,7 @@ PlotterService.PlotMany(Jobs, deviceName, styleSheet, settings)
 | PNG | `LA_png.pc3` | `LA_png.pc5` | 像素 | 毫米 | 只接受插件自有设备，不使用 CAD 自带 PNG 设备兜底 |
 | JPG | `LA_jpg.pc3` | `LA_jpg.pc5` | 像素 | 毫米 | 只接受插件自有设备，不使用 CAD 自带 JPG 设备兜底 |
 | DWF | 优先 `LA_dwf.pc3` | 优先 `LA_dwf.pc5` | 毫米 | 毫米 | 优先插件设备，兼容 CAD 原生 DWF 设备 |
-| PDF+DWF | `LA_pdf` → `LA_dwf` | `LA_pdf` → `LA_dwf` | 毫米 | 毫米 | 先按 PDF 出图（合并/签章/二维码照常），全部成功后再按 DWF 设备出同名 `.dwf` |
+| PDF+DWF | `LA_pdf` → `LA_dwf` | `LA_pdf` → `LA_dwf` | 毫米 | 毫米 | 固定单页 PDF（签章/二维码照常，不合并），全部成功后再按 DWF 设备出同名 `.dwf` |
 | PDF+DXF | `LA_pdf` + 拆图内核 | `LA_pdf` + 拆图内核 | 毫米 | 毫米 | 先按 PDF 出图，全部成功后再用 `DwgSplitService` 按当前版本拆临时 DWG，再按 DXF 档位另存同名 `.dxf` |
 | DWG | 无绘图仪 | 无绘图仪 | 不适用 | 不适用 | 由 `DwgSplitService` 拆分；不提供打印预览 |
 
@@ -683,6 +683,8 @@ PdfDocumentService.Merge(pdfFiles, outputPath)
 | 按文件夹合并 | 每张图的输出目录 | 每个目录一个 `目录名_合并.pdf` |
 
 优先级：`按信息1分组合并` > `合并方式` > `按纸张大小合并`（后者在每组内部再细分）。
+
+合并开关由 `PlotOutputFormats.SupportsMergePdf` 判定：双格式 **PDF+DWF** / **PDF+DXF** 固定按单页输出，主面板的「合并 PDF」置灰且不参与计划。附件按单页 PDF 的基名生成，如果允许合并会出现一个合并件配一批单页命名附件的情况。
 按文件、按文件夹的分组和落盘使用调用方传入的正式输出目录，不用 `job.OutputPath`。合并且不保留单页时，后者指向临时目录，打印结束会被删除。
 组名均与已有文件避让（`_1`、`_2`…），`指定文件夹` 模式下不同源图落到同一目录时共用整批预占集合，不会互相覆盖。
 

@@ -348,10 +348,14 @@ internal static class Program
                     ?? throw new InvalidOperationException("找不到 PlotMergeMode");
         var versionT = asm.GetType("ZwcadBatchPlot.OutputSaveVersion")
                        ?? throw new InvalidOperationException("找不到 OutputSaveVersion");
+        var formatsT = asm.GetType("ZwcadBatchPlot.PlotOutputFormats")
+                       ?? throw new InvalidOperationException("找不到 PlotOutputFormats");
         var plan = plannerT.GetMethod("Plan", BindingFlags.Public | BindingFlags.Static)
                    ?? throw new InvalidOperationException("找不到 PdfMergePlanner.Plan");
         var normalize = versionT.GetMethod("Normalize", BindingFlags.Public | BindingFlags.Static)
                         ?? throw new InvalidOperationException("找不到 OutputSaveVersion.Normalize");
+        var supportsMerge = formatsT.GetMethod("SupportsMergePdf", BindingFlags.Public | BindingFlags.Static)
+                            ?? throw new InvalidOperationException("找不到 PlotOutputFormats.SupportsMergePdf");
 
         var root = Path.Combine(Path.GetTempPath(), "la-merge-planner-" + Guid.NewGuid().ToString("N"));
         var tempDir = Path.Combine(root, "temp");
@@ -522,6 +526,22 @@ internal static class Program
                 return follow == "当前 CAD 版本"
                        && garbage == "当前 CAD 版本"
                        && kept == "AutoCAD 2013";
+            });
+
+            // 双格式固定单页输出：合并控件置灰，合并计划也不参与。
+            Check("仅 PDF 允许合并；双格式、DWF、DWG 都不允许", () =>
+            {
+                bool Merge(string? format) => (bool)supportsMerge.Invoke(null, new object?[] { format })!;
+                return Merge("PDF")
+                       && Merge("pdf")
+                       && !Merge("PDF+DWF")
+                       && !Merge("PDF+DXF")
+                       && !Merge("DWF")
+                       && !Merge("DWG")
+                       && !Merge("PNG")
+                       && !Merge("JPG")
+                       && !Merge("")
+                       && !Merge(null);
             });
         }
         finally

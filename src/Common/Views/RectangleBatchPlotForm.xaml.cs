@@ -180,6 +180,11 @@ public sealed partial class RectangleBatchPlotForm : Window
     private List<Row>? _pendingPrintToggleRows;
     private string _dwfPlotDevice = "";
     private bool _styleSelectionReady;
+    /// <summary>
+    /// 用户对「合并 PDF」的勾选偏好。PDF+DWF / PDF+DXF 固定单页输出时会置灰并取消勾选，
+    /// 偏好单独记住，切回 PDF 时恢复，避免切换一次格式就丢掉用户的勾选。
+    /// </summary>
+    private bool _mergePdfPreferred;
     /// <summary>本批是否识别到至少一张图号或图名属性；决定是否显示列并走设置文件名规则。</summary>
     private bool _hasAttributeIdentity;
     private List<(PlotJob Job, string DrawingNumber)>? _lastOverlayRebuildKey;
@@ -197,7 +202,8 @@ public sealed partial class RectangleBatchPlotForm : Window
         InitMarginCombo(_marginInput, _settings.PaperMarginMm);
         _marginInput.IsEnabled = _leaveMargin.IsChecked == true;
         _leaveMargin.IsChecked = _settings.LeavePaperMargin;
-        _mergePdf.IsChecked = _settings.MergePdf;
+        _mergePdfPreferred = _settings.MergePdf;
+        _mergePdf.IsChecked = _mergePdfPreferred;
         // [二开-B] 恢复"按信息1分文件夹"勾选状态
         _groupByInfo1FolderCheckBox.IsChecked = _settings.GroupPdfByInfo1Folder;
         _plotSignatureCheckBox.IsChecked = _settings.PlotSignatureEnabled;
@@ -2287,7 +2293,7 @@ public sealed partial class RectangleBatchPlotForm : Window
         }
 
         var mergedOutput = Path.Combine(directory, mergeStem + ".pdf");
-        var mergePdf = IsPdfOutput && _mergePdf.IsChecked == true;
+        var mergePdf = PlotOutputFormats.SupportsMergePdf(SelectedOutputFormat) && _mergePdf.IsChecked == true;
         // 输出格式在打印开始时定死：打印期间切换下拉框不应改动本次输出与附件的扩展名。
         var outputFormat = SelectedOutputFormat;
         var dualDwf = PlotOutputFormats.IncludesDwfCompanion(outputFormat);
@@ -3072,13 +3078,40 @@ public sealed partial class RectangleBatchPlotForm : Window
         _styleSettingsButton.IsEnabled = plotOutput && _style.SelectedIndex >= 0;
         _leaveMargin.IsEnabled = SupportsLeaveMargin;
         _marginInput.IsEnabled = SupportsLeaveMargin && _leaveMargin.IsChecked == true;
-        _mergePdf.IsEnabled = IsPdfOutput;
+        ApplyMergePdfAvailability();
         _plotSignatureCheckBox.IsEnabled = IsPdfOutput;
         _plotStampCheckBox.IsEnabled = IsPdfOutput;
         _plotQrCodeCheckBox.IsEnabled = IsPdfOutput;
         RefreshFileNames();
         SaveCurrentPlotOptions();
         UpdateVisuals();
+    }
+
+    /// <summary>
+    /// 「合并 PDF」是否可用。双格式（PDF+DWF / PDF+DXF）固定按单页输出：附件按单页 PDF 的基名生成，
+    /// 合并后没有可对应的单页名，因此合并控件置灰并取消勾选；用户的勾选偏好留在
+    /// <see cref="_mergePdfPreferred"/>，切回 PDF 时自动恢复。
+    /// </summary>
+    /// <param name="captureCurrent">
+    /// true 时先把当前控件的勾选记为偏好（格式切换用）；从设置文件回读时传 false，
+    /// 避免刚读进来的值被上一次的勾选盖掉。
+    /// </param>
+    private void ApplyMergePdfAvailability(bool captureCurrent = true)
+    {
+        if (_mergePdf == null)
+        {
+            return;
+        }
+
+        // 离开可合并格式前先记下当前勾选，避免「刚勾上就切格式」把偏好丢掉。
+        if (captureCurrent && _mergePdf.IsEnabled)
+        {
+            _mergePdfPreferred = _mergePdf.IsChecked == true;
+        }
+
+        var supported = PlotOutputFormats.SupportsMergePdf(SelectedOutputFormat);
+        _mergePdf.IsEnabled = supported;
+        _mergePdf.IsChecked = supported && _mergePdfPreferred;
     }
 
     private string SourceDirectory()
@@ -3199,7 +3232,8 @@ public sealed partial class RectangleBatchPlotForm : Window
         var device = AcadPlotterInstaller.PreferredPdfPlotter;
         var style = PlotStyleManager.NormalizeStyleName(SelectedStyle());
         var styleSheet = string.IsNullOrEmpty(style) ? _settings.LastStyleSheet : style;
-        var mergePdf = _mergePdf.IsChecked == true;
+        var mergePdf = _mergePdf.IsEnabled ? _mergePdf.IsChecked == true : _mergePdfPreferred;
+        _mergePdfPreferred = mergePdf;
         var leaveMargin = _leaveMargin.IsChecked == true;
         var recognizeByMode = _recognizeByModeCheck.IsChecked == true;
         var marginMm = ReadMarginValue(_marginInput);
@@ -3482,7 +3516,8 @@ public sealed partial class RectangleBatchPlotForm : Window
             _settings.KeepIndividualPdfsWhenMerging = updated.KeepIndividualPdfsWhenMerging;
             _settings.OpenOutputDirectoryAfterBatchPrint = updated.OpenOutputDirectoryAfterBatchPrint;
             _settings.OpenMergedPdfAfterMerge = updated.OpenMergedPdfAfterMerge;
-            _mergePdf.IsChecked = updated.MergePdf;
+            _mergePdfPreferred = updated.MergePdf;
+            ApplyMergePdfAvailability(captureCurrent: false);
             _settings.FileNameSequenceDigits = updated.FileNameSequenceDigits;
             _settings.AutoFileNameSequenceDigits = updated.AutoFileNameSequenceDigits;
             _settings.FileNameSequenceStartNumber = updated.FileNameSequenceStartNumber;
