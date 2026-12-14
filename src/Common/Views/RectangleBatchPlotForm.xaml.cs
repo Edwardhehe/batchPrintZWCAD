@@ -379,6 +379,8 @@ public sealed partial class RectangleBatchPlotForm : Window
 
     private void ApplyHeaderSort(DataGridColumn column)
     {
+        // 点选清单的显示顺序必须与打印顺序一致。
+        if (HasPickOrder) return;
         var columnIndex = _grid.Columns.IndexOf(column);
         if (columnIndex < 0 || columnIndex >= _grid.Columns.Count)
         {
@@ -1525,13 +1527,16 @@ public sealed partial class RectangleBatchPlotForm : Window
             return rows.ToList();
         }
 
-        if (_hasAttributeIdentity)
+        var picked = SpatialSorter.SortPicked(rows, row => row.Job);
+        if (picked != null) return picked;
+
+        if (_hasAttributeIdentity && _settings.RectangleBatchSortMode != TitleBlockSortMode.Spatial)
         {
             // 有识别图号/图名：跨文件全局排序，禁止先按源文件名分组（否则会出现 003…012 排在 000 前）
             return SortRowsByDrawingNumberGlobally(rows);
         }
 
-        // 无图号图名识别：按源文件分组，组内与单文件批打相同（布局 + 空间位置）
+        // 按位置排序：按源文件分组，组内与单文件批打相同（布局 + 空间位置）
         var result = new List<Row>(rows.Count);
         var sourceGroups = rows
             .Select((row, index) => new { Row = row, Index = index })
@@ -1578,9 +1583,8 @@ public sealed partial class RectangleBatchPlotForm : Window
             return fileRows;
         }
 
-        var horizontalFirst = _settings.SortOrderHorizontalFirst;
         var jobToRow = fileRows.ToDictionary(row => row.Job, row => row);
-        return SpatialSorter.SortByLayout(fileRows.Select(row => row.Job).ToList(), horizontalFirst)
+        return SpatialSorter.SortByLayout(fileRows.Select(row => row.Job).ToList(), _settings.PrintOrder)
             .Select(job => jobToRow[job])
             .ToList();
     }
@@ -1596,7 +1600,6 @@ public sealed partial class RectangleBatchPlotForm : Window
             return sortedJobs;
         }
 
-        var horizontalFirst = _settings.SortOrderHorizontalFirst;
         var result = new List<PlotJob>(sortedJobs.Count);
         var i = 0;
         while (i < sortedJobs.Count)
@@ -1613,7 +1616,7 @@ public sealed partial class RectangleBatchPlotForm : Window
             var group = sortedJobs.GetRange(i, j - i);
             if (group.Count > 1)
             {
-                group = SortSpatialWithinSourceFiles(group, horizontalFirst);
+                group = SortSpatialWithinSourceFiles(group);
             }
 
             result.AddRange(group);
@@ -1626,7 +1629,7 @@ public sealed partial class RectangleBatchPlotForm : Window
     /// <summary>
     /// 同号同名段内：按源文件名自然序分组，各组内再 SpatialSorter.SortByLayout。
     /// </summary>
-    private List<PlotJob> SortSpatialWithinSourceFiles(List<PlotJob> jobs, bool horizontalFirst)
+    private List<PlotJob> SortSpatialWithinSourceFiles(List<PlotJob> jobs)
     {
         var result = new List<PlotJob>(jobs.Count);
         var sourceGroups = jobs
@@ -1640,7 +1643,7 @@ public sealed partial class RectangleBatchPlotForm : Window
         {
             result.AddRange(SpatialSorter.SortByLayout(
                 sourceGroup.Select(item => item.Job).ToList(),
-                horizontalFirst));
+                _settings.PrintOrder));
         }
 
         return result;
@@ -2791,10 +2794,10 @@ public sealed partial class RectangleBatchPlotForm : Window
     private void UpdateVisuals()
     {
         var selected = _rows.Count(row => row.Selected);
-        var spatialOrder = _settings.SortOrderHorizontalFirst ? "左→右、上→下" : "上→下、左→右";
-        var order = _hasAttributeIdentity
-            ? $"按图号（同号同名按{spatialOrder}）"
-            : spatialOrder;
+        var order = HasPickOrder ? "按选择顺序"
+            : _hasAttributeIdentity && _settings.RectangleBatchSortMode != TitleBlockSortMode.Spatial
+                ? $"按图号（同号同名按{_settings.PrintOrder}）"
+                : _settings.PrintOrder.ToString();
         _status.Text = $"识别 {_rows.Count} 个矩形框  |  已选 {selected} 个  |  格式：{SelectedOutputFormat}  |  顺序：{order}  |  输出：{_outputDirectory.Text}";
         ScheduleOverlayIfRebuildNeeded();
     }
@@ -3464,17 +3467,69 @@ public sealed partial class RectangleBatchPlotForm : Window
         // [二开-B] 同步主面板"按信息1分文件夹"勾选状态
         _groupByInfo1FolderCheckBox.IsChecked = updated.GroupPdfByInfo1Folder;
     }
+    private bool HasPickOrder => _rows.Count > 0 && _rows[0].Job.PickSequence > 0;
+
     private void ShowSortSettings()
     {
-        // 矩形框没有图号/图名业务字段，始终只允许选择图纸位置的排列方向。
-        var dialog = new SortOrderDialog(
-            _settings.SortOrderHorizontalFirst,
-            showSortBasis: false,
-            sortMode: TitleBlockSortMode.Spatial);
+        var mode = _settings.RectangleBatchSortMode ?? (_hasAttributeIdentity
+            ? TitleBlockSortMode.DrawingNumber : TitleBlockSortMode.Spatial);
+        var dialog = new SortOrderDialog(_settings.PrintOrder, mode, HasPickOrder);
         if (ShowChildModalKeepingListVisible(dialog) != true) return;
-        _settings.SortOrderHorizontalFirst = dialog.HorizontalFirst;
+        if (dialog.PickRequested)
+        {
+            PickPrintOrder();
+            return;
+        }
+
+        foreach (var row in _rows) row.Job.PickSequence = 0;
+        _settings.RectangleBatchSortMode = dialog.SortMode;
+        _settings.PrintOrder = dialog.Order;
         AppSettingsStore.TrySave(_settings, out _);
         SortRows();
+    }
+
+    private void PickPrintOrder()
+    {
+        if (CadApp.DocumentManager.MdiActiveDocument != _document)
+        {
+            MessageBox.Show("请先切回打开批量打印窗口时的图纸。", Title);
+            return;
+        }
+        CadWindowFocus.HideForCadInput(this);
+        try
+        {
+            ClearSequenceOverlay();
+            var frames = ScanScopeWithProgress(TitleBlockScanScope.CurrentSpace);
+            if (frames.Count == 0)
+            {
+                MessageBox.Show("当前空间未找到符合纸张比例的矩形图框。", Title);
+                return;
+            }
+            CadWindowFocus.ActivateCadWindow();
+            var selected = FrameOrderPicker.Prompt(_document.Editor, frames, frame => frame.Job);
+            if (selected == null) return;
+
+            TransformResultsToDcs(selected);
+            // 这份清单只包含点选子集，不能在设置变化后自动扩展成整个空间。
+            _lastScanScope = null;
+            _scanSelectionIds = null;
+            _suppressSequenceOverlayFromMultiFile = false;
+            _highlightedJob = null;
+            LoadRows(selected);
+        }
+        catch (OperationCanceledException)
+        {
+            // 扫描取消也保留原清单。
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("点选图框失败：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            CadWindowFocus.RestoreDialog(this);
+            if (_rows.Count > 0) ScheduleOverlayRefresh();
+        }
     }
 
     private void ShowSettingsAtTab(int tabIndex)
@@ -3505,7 +3560,9 @@ public sealed partial class RectangleBatchPlotForm : Window
             _settings.ConvertTextToGeometryWhenPlotting = updated.ConvertTextToGeometryWhenPlotting;
             _settings.LongPaperSnapToleranceMm = updated.LongPaperSnapToleranceMm;
             _settings.LongPaperNameFormat = updated.LongPaperNameFormat;
-            _settings.SortOrderHorizontalFirst = updated.SortOrderHorizontalFirst;
+            _settings.PrintOrder = updated.PrintOrder;
+            _settings.RectangleBatchSortMode = updated.RectangleBatchSortMode;
+            _settings.TitleBlockBatchSortMode = updated.TitleBlockBatchSortMode;
             _settings.PdfFileNamePattern = updated.PdfFileNamePattern;
             _settings.AddSequenceWhenPdfExists = updated.AddSequenceWhenPdfExists;
             // [二开-修复] 同步合并相关字段：原版设置窗返回后未同步，导致"合并时同时保留单个PDF"等
@@ -3533,7 +3590,7 @@ public sealed partial class RectangleBatchPlotForm : Window
                 && !form.RequestPickFrameBlockName
                 && string.IsNullOrWhiteSpace(form.RequestedDirectoryColumnKey))
             {
-                if (recognitionSettingsChanged)
+                if (recognitionSettingsChanged && !HasPickOrder)
                 {
                     // 开关或纸张容差变化后立即沿用上次扫描范围重扫，避免列表仍显示旧识别结果。
                     ReloadFrames();

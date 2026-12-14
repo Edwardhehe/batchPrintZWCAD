@@ -1,132 +1,64 @@
 <UserControl x:Class="ZwcadBatchPlot.SortOrderControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             FontFamily="Microsoft YaHei UI" FontSize="11">
+             FontFamily="Microsoft YaHei UI" FontSize="12">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="WpfUi.xaml" />
+                <ResourceDictionary Source="WpfUi.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <Style x:Key="CellStyle" TargetType="Border">
-                <Setter Property="BorderBrush" Value="#FF888888"/>
-                <Setter Property="BorderThickness" Value="0.5"/>
-                <Setter Property="Background" Value="#FFF8F8F8"/>
-                <Setter Property="Width" Value="28"/>
-                <Setter Property="Height" Value="22"/>
+            <Style TargetType="RadioButton">
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="Margin" Value="0,5,14,5"/>
             </Style>
-            <Style x:Key="CellTextStyle" TargetType="TextBlock">
-                <Setter Property="HorizontalAlignment" Value="Center"/>
-                <Setter Property="VerticalAlignment" Value="Center"/>
-                <Setter Property="FontSize" Value="11"/>
-                <Setter Property="Foreground" Value="#FF333333"/>
-            </Style>
-            <Style x:Key="HighlightCellStyle" TargetType="Border">
-                <Setter Property="BorderBrush" Value="#FF0078D7"/>
-                <Setter Property="BorderThickness" Value="0.5"/>
-                <Setter Property="Background" Value="#FFDDEEFF"/>
-                <Setter Property="Width" Value="28"/>
-                <Setter Property="Height" Value="22"/>
+            <Style x:Key="Heading" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Margin" Value="0,0,0,4"/>
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid Margin="12,10,12,8">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-
-        <TextBlock x:Name="DialogTitleText" Grid.Row="0" Text="选择批量打印排序方式" Margin="0,0,0,10"
-                   FontWeight="SemiBold"/>
-
-        <StackPanel x:Name="SortBasisPanel" Grid.Row="1" Margin="0,0,0,10">
-            <TextBlock Text="排序依据" Margin="0,0,0,5"/>
-            <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="DrawingNumberSortRadio" GroupName="SortBasis" IsChecked="True"
-                             Content="按图号排序" Margin="0,0,24,0"/>
-                <RadioButton x:Name="SpatialSortRadio" GroupName="SortBasis"
-                             Content="按图纸位置排序"/>
-            </StackPanel>
-            <TextBlock Text="按图号排序时，图号和图名都相同的图纸仍按下面的位置顺序排列。"
-                       Foreground="DimGray" Margin="0,5,0,0" TextWrapping="Wrap"/>
+    <StackPanel Margin="16,14,16,12">
+        <TextBlock Style="{StaticResource Heading}" Text="打印顺序"/>
+        <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="ByPosition" Content="按图纸位置"/>
+            <RadioButton x:Name="ByNumber" Content="按图号"/>
+            <RadioButton x:Name="ByPick" Content="按选择顺序打印"/>
         </StackPanel>
-
-        <Grid Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                <RadioButton x:Name="TopToBottomRadio" IsChecked="True"
-                             GroupName="SortOrder"
-                             Margin="0,0,0,8" VerticalContentAlignment="Center">
-                    <TextBlock Text="从上到下，从左到右" TextWrapping="Wrap"/>
-                </RadioButton>
-                <Border BorderBrush="#FFAAAAAA" BorderThickness="1"
-                        HorizontalAlignment="Left" Padding="1">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource HighlightCellStyle}"><TextBlock Text="1" Style="{StaticResource CellTextStyle}" FontWeight="Bold"/></Border>
-                        <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource HighlightCellStyle}"><TextBlock Text="2" Style="{StaticResource CellTextStyle}" FontWeight="Bold"/></Border>
-                        <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource HighlightCellStyle}"><TextBlock Text="3" Style="{StaticResource CellTextStyle}" FontWeight="Bold"/></Border>
-                        <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource CellStyle}"><TextBlock Text="4" Style="{StaticResource CellTextStyle}"/></Border>
-                        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource CellStyle}"><TextBlock Text="5" Style="{StaticResource CellTextStyle}"/></Border>
-                        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource CellStyle}"><TextBlock Text="6" Style="{StaticResource CellTextStyle}"/></Border>
-                    </Grid>
-                </Border>
-                <TextBlock Text="先按行（从上到下），行内再从左到右"
-                           Foreground="DimGray" Margin="0,4,0,0"
-                           TextWrapping="Wrap"/>
-            </StackPanel>
-
-            <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                <RadioButton x:Name="LeftToRightRadio"
-                             GroupName="SortOrder"
-                             Margin="0,0,0,8" VerticalContentAlignment="Center">
-                    <TextBlock Text="从左到右，从上到下" TextWrapping="Wrap"/>
-                </RadioButton>
-                <Border BorderBrush="#FFAAAAAA" BorderThickness="1"
-                        HorizontalAlignment="Left" Padding="1">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource HighlightCellStyle}"><TextBlock Text="1" Style="{StaticResource CellTextStyle}" FontWeight="Bold"/></Border>
-                        <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource CellStyle}"><TextBlock Text="3" Style="{StaticResource CellTextStyle}"/></Border>
-                        <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource CellStyle}"><TextBlock Text="5" Style="{StaticResource CellTextStyle}"/></Border>
-                        <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource HighlightCellStyle}"><TextBlock Text="2" Style="{StaticResource CellTextStyle}" FontWeight="Bold"/></Border>
-                        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource CellStyle}"><TextBlock Text="4" Style="{StaticResource CellTextStyle}"/></Border>
-                        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource CellStyle}"><TextBlock Text="6" Style="{StaticResource CellTextStyle}"/></Border>
-                    </Grid>
-                </Border>
-                <TextBlock Text="先按列（从左到右），列内再从上到下"
-                           Foreground="DimGray" Margin="0,4,0,0"
-                           TextWrapping="Wrap"/>
-            </StackPanel>
-        </Grid>
-
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right"
-                    Margin="0,10,0,0">
-            <Button Content="确定" MinWidth="76" Style="{StaticResource PluginButtonStyle}"
-                    Click="OnOkClick" Margin="0,0,4,0"/>
-            <Button Content="取消" MinWidth="76" Style="{StaticResource PluginButtonStyle}"
-                    Click="OnCancelClick"/>
+        <TextBlock x:Name="NumberHint" Margin="0,3,0,0" Foreground="DimGray"
+                   Text="图号、图名相同时按下方位置排序。无图号和图名时按位置排序。" TextWrapping="Wrap"/>
+        <Separator Margin="0,10,0,10"/>
+        <StackPanel x:Name="DirectionPanel">
+            <TextBlock Style="{StaticResource Heading}" Text="第一步　选择主要排列方向"/>
+            <UniformGrid Rows="1">
+                <RadioButton x:Name="Down" Content="上 → 下"/>
+                <RadioButton x:Name="Up" Content="下 → 上"/>
+                <RadioButton x:Name="Right" Content="左 → 右"/>
+                <RadioButton x:Name="Left" Content="右 → 左"/>
+            </UniformGrid>
+            <TextBlock x:Name="SecondaryTitle" Style="{StaticResource Heading}" Margin="0,12,0,4"/>
+            <UniformGrid Rows="1" Columns="4">
+                <RadioButton x:Name="Forward"/>
+                <RadioButton x:Name="Backward"/>
+            </UniformGrid>
+            <Border Background="White" BorderBrush="#D1D5DB" BorderThickness="1" Padding="12" Margin="0,12,0,0">
+                <DockPanel>
+                    <UniformGrid x:Name="PreviewGrid" Rows="2" Columns="3" Width="144" Height="64" Margin="0,0,16,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="排序预览" Style="{StaticResource Heading}"/>
+                        <TextBlock x:Name="Description" TextWrapping="Wrap" Foreground="#46576C"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
         </StackPanel>
-    </Grid>
+        <StackPanel x:Name="PickPanel" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Heading}" Text="在当前模型空间或布局中依次点选图框"/>
+            <TextBlock TextWrapping="Wrap" LineHeight="22"
+                       Text="点击图框内部或边线，图上会显示打印序号。&#10;输入 U 撤销上一次选择，按 Esc 取消并保留原清单。&#10;回车或右键完成，仅用本次点选的图框替换清单。"/>
+            <TextBlock Foreground="#255A89" Margin="0,8,0,0" Text="返回清单核对后，再点击打印。"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button x:Name="Accept" Width="94" Height="27" IsDefault="True" Click="OnOkClick"/>
+            <Button Content="取消" Width="80" Height="27" Margin="8,0,0,0" IsCancel="True"/>
+        </StackPanel>
+    </StackPanel>
 </UserControl>

@@ -44,7 +44,7 @@
                 <Button x:Name="_sortSettingsBtn" Content="排序设置" MinWidth="76"
                         Style="{StaticResource PluginButtonStyle}" Margin="0,0,4,0"
                         Click="SortSettings_Click"
-                        ToolTip="选择空间排列顺序，并按选定方向重排当前列表。" />
+                        ToolTip="按图纸位置、图号或在 CAD 中点选的顺序打印。" />
                 <Button x:Name="_fileNameSettingsBtn" Content="文件名设置" MinWidth="90"
                         Style="{StaticResource PluginButtonStyle}" Margin="0,0,4,0"
                         Click="FileNameSettings_Click"

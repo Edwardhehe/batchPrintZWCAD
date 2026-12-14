@@ -97,6 +97,8 @@ public sealed class PlotJob
     /// </summary>
     public string DisplayOutputFileName { get; set; } = "";
     public long SortPriority { get; set; }
+    /// <summary>本次点选的顺序，0 表示由自动排序决定。与图号、清单显示编号无关。</summary>
+    public int PickSequence { get; set; }
     public string SpaceName { get; set; } = "";
     public bool IsPaperSpace { get; set; }
     /// <summary>
