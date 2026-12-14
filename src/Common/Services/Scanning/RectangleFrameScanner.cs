@@ -1117,6 +1117,12 @@ public static class RectangleFrameScanner
                     PaperHeightMm = paper.PaperHeightMm,
                     DetectedRequiresCustomPaperRegistration = paper.RequiresCustomPaper,
                     RequiresCustomPaperRegistration = paper.RequiresCustomPaper,
+                    // 打印窗口随后可能转成 DCS，图签文字始终使用扫描时的 WCS。
+                    ScanMinX = rectangle.MinX,
+                    ScanMinY = rectangle.MinY,
+                    ScanMaxX = rectangle.MaxX,
+                    ScanMaxY = rectangle.MaxY,
+                    ScanExtentsCaptured = true,
                     MinX = rectangle.MinX,
                     MinY = rectangle.MinY,
                     MaxX = rectangle.MaxX,
@@ -1298,7 +1304,7 @@ public static class RectangleFrameScanner
         }
     }
     /// <summary>用作业上保留的扫描角点还原取字矩形。Min/Max 已转成 DCS 时不能拿来套文字。</summary>
-    private static bool TryCreateIdentityRectangle(PlotJob job, out LocalRectangle rectangle)
+    internal static bool TryCreateIdentityRectangle(PlotJob job, out LocalRectangle rectangle)
     {
         rectangle = new LocalRectangle();
         if (job.CornerPoints is not { Length: >= 8 } points)
