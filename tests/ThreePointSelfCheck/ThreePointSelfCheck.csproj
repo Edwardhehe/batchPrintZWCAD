@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AcadBatchPlot\AcadBatchPlot.csproj" />
+    <PackageReference Include="AutoCAD.NET.Core" Version="20.0.1" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>

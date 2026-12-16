@@ -285,6 +285,8 @@ public sealed partial class BatchPlotCommands
         definition = captureForm.Result;
         var savedName = "";
         var probeCount = 0;
+        var probeReport = "";
+        var probeFailed = false;
         string? failure = null;
         try
         {
@@ -329,11 +331,13 @@ public sealed partial class BatchPlotCommands
             // ---- 试识别 ----
             try
             {
-                probeCount = ThreePointTitleScanner.Probe(doc, definition).Count;
+                probeCount = ThreePointTitleScanner.Probe(doc, definition, out probeReport).Count;
                 LogCaptureStep($"probe done: {probeCount}");
             }
             catch (System.Exception ex)
             {
+                probeFailed = true;
+                probeReport = "试识别失败：" + ex.Message;
                 LogCaptureStep("probe failed: " + ex);
             }
         }
@@ -354,15 +358,11 @@ public sealed partial class BatchPlotCommands
             + $"锚点：{definition.AnchorSummary}\n"
             + $"字段：{definition.Fields.Count} 项（{string.Join("、", definition.Fields.Keys.Select(ThreePointFieldKeys.Display))}）\n"
             + $"排序优先级：{definition.Priority}\n"
-            + $"试识别：本图命中 {probeCount} 处";
+            + (probeFailed ? "" : $"试识别：本图命中 {probeCount} 处\n")
+            + probeReport;
         if (existing == null)
         {
             message += "\n\n名称与优先级在录入窗里填，之后也可在管理窗口选该行点「重命名」改名。";
-        }
-        if (probeCount == 0)
-        {
-            message += "\n\n注意：本图没有命中。请确认三个锚点选的是固定不变的文字（单行/多行均可，如“图名”“图号”这类标签），"
-                + "而不是随项目变化的内容。";
         }
 
         MessageBox.Show(message, "批量打印", MessageBoxButton.OK,
@@ -561,9 +561,10 @@ public sealed partial class BatchPlotCommands
         }
 
         List<ThreePointMatch> matches;
+        string report;
         try
         {
-            matches = ThreePointTitleScanner.Probe(doc, definition);
+            matches = ThreePointTitleScanner.Probe(doc, definition, out report);
         }
         catch (System.Exception ex)
         {
@@ -572,13 +573,11 @@ public sealed partial class BatchPlotCommands
 
         if (matches.Count == 0)
         {
-            return "本图未命中该三点图签。\n\n请确认：\n"
-                + "1) 三个锚点选的是固定不变的文字（单行/多行均可）；\n"
-                + "2) 三个点足够分散（共线也可，但共线时只按等比缩放 + 旋转处理）；\n"
-                + "3) 当前图纸与录入时的图签比例关系一致。";
+            return "本图未命中该三点图签。\n" + report;
         }
 
         var builder = new System.Text.StringBuilder();
+        builder.AppendLine(report);
         builder.AppendLine($"本图命中 {matches.Count} 处，下面列出前 3 处的字段取值：");
         foreach (var match in matches.Take(3))
         {

@@ -33,10 +33,12 @@ public sealed class ThreePointScanDiagnostics
     public int Frames { get; set; }
     /// <summary>图框范围内一个字都没取到。</summary>
     public int PoolEmpty { get; set; }
+    public int MissingWorldBounds { get; set; }
     /// <summary>框内没找到那三个锚点文字（图签可能在框外，或锚点文字被改过）。</summary>
     public int AnchorTextMissing { get; set; }
     /// <summary>锚点文字找到了，但三点几何/相似度和录入时对不上。</summary>
     public int GeometryRejected { get; set; }
+    public bool SearchLimited { get; set; }
     public int Matched { get; set; }
     /// <summary>靠「整图兜底」命中的个数。</summary>
     public int FallbackMatched { get; set; }
@@ -45,9 +47,11 @@ public sealed class ThreePointScanDiagnostics
     public string Summary()
     {
         var parts = new List<string>();
+        if (MissingWorldBounds > 0) parts.Add($"{MissingWorldBounds} 个图框缺少原始坐标，请重新扫描图框");
         if (PoolEmpty > 0) parts.Add($"{PoolEmpty} 个框内没有任何文字");
         if (AnchorTextMissing > 0) parts.Add($"{AnchorTextMissing} 个框内找不到三个锚点文字");
-        if (GeometryRejected > 0) parts.Add($"{GeometryRejected} 个锚点找到了但三点几何对不上");
+        if (GeometryRejected > 0) parts.Add($"{GeometryRejected} 个框内有锚点，但未找到符合几何条件的组合");
+        if (SearchLimited) parts.Add("部分候选达到搜索上限，可能漏识别");
         if (FallbackMatched > 0) parts.Add($"其中 {FallbackMatched} 个按整图兜底命中");
         parts.AddRange(Notes);
         return string.Join("；", parts);
@@ -181,9 +185,14 @@ public static class ThreePointTitleScanner
                 poolsBySpace[spaceKey] = samples;
             }
 
-            var localPool = CollectFramePool(samples, frame.Job);
-            var frameBox = BoxOf(frame.Job);
-            // 日志里把 WCS 图框范围一起写出来：字段取不到时能一眼看出字段区域是不是在框外。
+            if (!TryGetFrameBox(frame.Job, out var frameBox))
+            {
+                diagnostics.MissingWorldBounds++;
+                skippedFrames++;
+                ThreePointScanLog.Write($"[{PoolLabelOf(spaceKey)}] skipped: missing WCS bounds");
+                continue;
+            }
+            var localPool = CollectFramePool(samples, frameBox);
             string label = $"[{PoolLabelOf(spaceKey)}] {frame.Job.MinX:0},{frame.Job.MinY:0} "
                 + $"box={frameBox.MinX:0},{frameBox.MinY:0}-{frameBox.MaxX:0},{frameBox.MaxY:0}";
             if (localPool.Count == 0)
@@ -195,7 +204,7 @@ public static class ThreePointTitleScanner
             // ① 先用「图框包围盒内」的文字做锚点：快，而且天然不会和隔壁图框抢图签。
             //    字段取值统一用整空间文字池（仿射已经把格子映射到本框，不会串框），
             //    这样图名/图号压在框线上或略微出框也能取到。
-            var inFrameCandidates = BuildCandidates(definitions, localPool, MaxCandidatesPerDefinition);
+            var inFrameCandidates = BuildCandidates(definitions, localPool, MaxCandidatesPerDefinition, diagnostics);
             var best = PickBest(inFrameCandidates, samples, frame, label, out var chosen);
             var source = "frame";
 
@@ -206,7 +215,7 @@ public static class ThreePointTitleScanner
             {
                 if (!spaceCandidateCache.TryGetValue(spaceKey, out var spaceCandidates))
                 {
-                    spaceCandidates = BuildCandidates(definitions, samples, MaxSpaceCandidatesPerDefinition);
+                    spaceCandidates = BuildCandidates(definitions, samples, MaxSpaceCandidatesPerDefinition, diagnostics);
                     spaceCandidateCache[spaceKey] = spaceCandidates;
                 }
 
@@ -269,7 +278,7 @@ public static class ThreePointTitleScanner
         ThreePointScanLog.Write(
             $"match done: matched={diagnostics.Matched}, skipped={skippedFrames}, "
             + $"poolEmpty={diagnostics.PoolEmpty}, noAnchorText={diagnostics.AnchorTextMissing}, "
-            + $"geometryRejected={diagnostics.GeometryRejected}, fallback={diagnostics.FallbackMatched}");
+            + $"geometryRejected={diagnostics.GeometryRejected}, fallback={diagnostics.FallbackMatched}, limited={diagnostics.SearchLimited}");
         return matches;
     }
 
@@ -298,96 +307,102 @@ public static class ThreePointTitleScanner
         public bool Used { get; set; }
     }
 
-    /// <summary>
-    /// 枚举池子里所有成立的锚点三元组，每个定义按误差从小到大留前 <paramref name="maxPerDefinition"/> 组。
-    /// <para>
-    /// 之所以要「留多组」而不是直接取误差最小的一组：一张图上同一套图签会重复出现，
-    /// 误差略大的那一组有时才是真正对齐本框的（对齐好的那组取不到字段）。
-    /// 现在把候选交给 <see cref="PickBest"/> 用「实际取到几个字段」来定胜负。
-    /// </para>
-    /// </summary>
+    // 先按文字过滤，再限制几何组合数。无关文字不占用起点名额。
+    private static List<ThreePointTextSample>[] FindAnchors(
+        ThreePointDefinition definition, IReadOnlyList<ThreePointTextSample> pool)
+    {
+        return definition.Anchors.Select(anchor =>
+        {
+            var key = ThreePointTextCollector.Normalize(anchor.Text);
+            return pool.Where(x => x.CanAnchor && string.Equals(x.Text, key, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }).ToArray();
+    }
+
+    // 重复标签较多时，优先尝试间距与模板相近的组合。字高只用于估计缩放和排序，
+    // 不作为剔除条件，以兼容改过字高、旋转、镜像以及共线的图签。
+    private static IEnumerable<ThreePointTextSample> BySpacing(
+        List<ThreePointTextSample> candidates, ThreePointTextSample first,
+        ThreePointAnchor origin, ThreePointAnchor target)
+    {
+        var dx = target.X - origin.X;
+        var dy = target.Y - origin.Y;
+        var scale = origin.Height > 0 && first.Height > 0 ? first.Height / origin.Height : 1.0;
+        var distance = Math.Sqrt(dx * dx + dy * dy) * scale;
+        return candidates.OrderBy(x =>
+        {
+            var xDiff = x.Point.X - first.Point.X;
+            var yDiff = x.Point.Y - first.Point.Y;
+            return Math.Abs(Math.Sqrt(xDiff * xDiff + yDiff * yDiff) - distance);
+        });
+    }
+
+    private static IEnumerable<AnchorCandidate> CandidatesFrom(
+        ThreePointDefinition definition, ThreePointTextSample first,
+        List<ThreePointTextSample>[] groups, int budget)
+    {
+        var seconds = groups[1];
+        var thirds = groups[2];
+        if ((long)seconds.Count * thirds.Count > budget)
+        {
+            seconds = BySpacing(seconds, first, definition.Anchors[0], definition.Anchors[1]).Take(budget).ToList();
+            thirds = BySpacing(thirds, first, definition.Anchors[0], definition.Anchors[2]).Take(budget).ToList();
+        }
+
+        // 按两个候选序号之和遍历，避免第一个次锚点耗尽所有机会。
+        for (var rank = 0; rank < seconds.Count + thirds.Count - 1; rank++)
+        {
+            var last = Math.Min(rank, seconds.Count - 1);
+            for (var i = Math.Max(0, rank - thirds.Count + 1); i <= last; i++)
+            {
+                if (budget-- <= 0) yield break;
+                var second = seconds[i];
+                var third = thirds[rank - i];
+                if (IsSame(first, second) || IsSame(first, third) || IsSame(second, third)) continue;
+                if (!TryBuild(definition, first.Point, second.Point, third.Point, out var fit, out var error)) continue;
+                yield return new AnchorCandidate
+                {
+                    Definition = definition,
+                    Anchors = new[] { first.Point, second.Point, third.Point },
+                    Fit = fit,
+                    Error = error
+                };
+            }
+        }
+    }
+
+    private static int CombinationLimit(int sampleCount, int fieldCount) =>
+        (int)Math.Max(150L, 8000000L / Math.Max(1L, (long)sampleCount * Math.Max(1, fieldCount)));
+
     private static List<AnchorCandidate> BuildCandidates(
         IReadOnlyList<ThreePointDefinition> definitions,
         IReadOnlyList<ThreePointTextSample> pool,
-        int maxPerDefinition)
+        int maxPerDefinition,
+        ThreePointScanDiagnostics diagnostics)
     {
         var results = new List<AnchorCandidate>();
-        if (pool.Count == 0)
-        {
-            return results;
-        }
-
         foreach (var definition in definitions)
         {
-            if (definition.Anchors.Count != 3)
-            {
-                continue;
-            }
+            var groups = FindAnchors(definition, pool);
+            if (groups.Any(group => group.Count == 0)) continue;
 
-            var firsts = pool.Where(x => x.CanAnchor
-                && string.Equals(x.Text, ThreePointTextCollector.Normalize(definition.Anchors[0].Text), StringComparison.OrdinalIgnoreCase)).ToList();
-            var seconds = pool.Where(x => x.CanAnchor
-                && string.Equals(x.Text, ThreePointTextCollector.Normalize(definition.Anchors[1].Text), StringComparison.OrdinalIgnoreCase)).ToList();
-            var thirds = pool.Where(x => x.CanAnchor
-                && string.Equals(x.Text, ThreePointTextCollector.Normalize(definition.Anchors[2].Text), StringComparison.OrdinalIgnoreCase)).ToList();
-            if (firsts.Count == 0 || seconds.Count == 0 || thirds.Count == 0)
-            {
-                continue;
-            }
-
+            var firsts = groups[0];
+            var limit = CombinationLimit(pool.Count, definition.Fields.Count);
+            // 在整图兜底时把预算分给不同的起点，防止前几张图耗尽预算。
+            var perSeed = Math.Max(1, limit / firsts.Count);
             var local = new List<AnchorCandidate>();
-            // 组合上限：锚点文字在这张图里重复很多次时（例如好几个图框都写着“图 号”），
-            // 三重循环会退化成 次³，可能算上几分钟甚至把内存吃光。
-            var maxCombos = Math.Max(150, 8000000 / Math.Max(1, pool.Count * Math.Max(1, definition.Fields.Count)));
-            var combos = 0;
-            foreach (var first in firsts)
+            foreach (var first in firsts.Take(limit))
             {
-                if (combos >= maxCombos)
-                {
-                    break;
-                }
-
-                foreach (var second in seconds)
-                {
-                    if (combos >= maxCombos)
-                    {
-                        break;
-                    }
-
-                    if (IsSame(first, second)) continue;
-                    foreach (var third in thirds)
-                    {
-                        if (combos++ >= maxCombos)
-                        {
-                            break;
-                        }
-
-                        if (IsSame(first, third) || IsSame(second, third)) continue;
-                        if (!TryBuild(definition, first.Point, second.Point, third.Point, out var fit, out var error))
-                        {
-                            continue;
-                        }
-
-                        local.Add(new AnchorCandidate
-                        {
-                            Definition = definition,
-                            Anchors = new[] { first.Point, second.Point, third.Point },
-                            Fit = fit,
-                            Error = error
-                        });
-                    }
-                }
+                local.AddRange(CandidatesFrom(definition, first, groups, perSeed));
             }
 
-            if (local.Count > maxPerDefinition)
+            if (firsts.Count > limit || (long)groups[1].Count * groups[2].Count > perSeed
+                || local.Count > maxPerDefinition)
             {
-                local.Sort((a, b) => a.Error.CompareTo(b.Error));
-                local.RemoveRange(maxPerDefinition, local.Count - maxPerDefinition);
+                diagnostics.SearchLimited = true;
             }
-
-            results.AddRange(local);
+            results.AddRange(local.OrderBy(x => x.Error).Take(maxPerDefinition));
         }
-
         return results;
     }
 
@@ -514,10 +529,15 @@ public static class ThreePointTitleScanner
     /// 仅用于入库后的自检（能认出几处、字段取到什么值）。
     /// </summary>
     public static List<ThreePointMatch> Probe(Document document, ThreePointDefinition definition)
+        => Probe(document, definition, out _);
+
+    internal static List<ThreePointMatch> Probe(Document document, ThreePointDefinition definition, out string report)
     {
+        var results = new List<ThreePointMatch>();
         if (!definition.IsComplete)
         {
-            return new List<ThreePointMatch>();
+            report = "图签定义不完整，请录入三个锚点和至少一个字段范围。";
+            return results;
         }
 
         List<ThreePointTextSample> samples;
@@ -527,49 +547,60 @@ public static class ThreePointTitleScanner
             tr.Commit();
         }
 
-        var results = new List<ThreePointMatch>();
-        var used = new HashSet<int>();
-        // 大图里“日期/图号”这类标签可能出现几十次，每个都当一次起点会把试识别拖到几分钟。
-        var seeds = 0;
-        for (var i = 0; i < samples.Count; i++)
+        var groups = FindAnchors(definition, samples);
+        var missing = groups.Any(group => group.Count == 0);
+        var limit = CombinationLimit(samples.Count, definition.Fields.Count);
+        var limited = !missing && (long)groups[1].Count * groups[2].Count > limit;
+        if (!missing)
         {
-            if (seeds >= 300 || results.Count >= 200)
+            // 起点只取匹配第一个标签的文字。优先验证刚录入的原图签。
+            var origin = definition.Anchors[0];
+            var firsts = groups[0].OrderBy(first =>
+                Math.Abs(first.Point.X - origin.X) + Math.Abs(first.Point.Y - origin.Y));
+            var used = new List<Point3d>();
+            var seeds = 0;
+            foreach (var first in firsts)
             {
-                break;
-            }
-
-            if (used.Contains(i) || !samples[i].CanAnchor)
-            {
-                continue;
-            }
-
-            seeds++;
-            var pool = samples;
-            if (!TryMatchFrom(definition, pool, samples[i], out var values, out var error, out var anchors))
-            {
-                continue;
-            }
-
-            results.Add(new ThreePointMatch
-            {
-                Definition = definition,
-                Values = values,
-                Score = error,
-                AnchorPoints = anchors
-            });
-
-            foreach (var anchor in anchors)
-            {
-                for (var j = 0; j < samples.Count; j++)
+                if (used.Any(p => p.DistanceTo(first.Point) < 1e-6)) continue;
+                if (seeds++ >= 300 || results.Count >= 200)
                 {
-                    if (samples[j].Point.DistanceTo(anchor) < 1e-6)
-                    {
-                        used.Add(j);
-                    }
+                    limited = true;
+                    break;
                 }
+
+                ThreePointMatch? best = null;
+                var bestScore = double.MaxValue;
+                foreach (var candidate in CandidatesFrom(definition, first, groups, limit))
+                {
+                    var values = ExtractFields(definition, candidate.Fit, samples);
+                    var score = candidate.Error - values.Count(x => !string.IsNullOrWhiteSpace(x.Value)) * 0.002;
+                    if (score >= bestScore) continue;
+                    bestScore = score;
+                    best = new ThreePointMatch
+                    {
+                        Definition = definition,
+                        Values = values,
+                        Score = candidate.Error,
+                        AnchorPoints = candidate.Anchors
+                    };
+                }
+                if (best == null) continue;
+                results.Add(best);
+                used.AddRange(best.AnchorPoints);
             }
         }
 
+        var counts = definition.Anchors.Select((a, i) => $"「{a.Text}」{groups[i].Count} 处");
+        report = $"当前空间采集 {samples.Count} 条文字，" + string.Join("，", counts) + "。";
+        if (missing)
+            report += "\n缺少锚点文字，请核对标签和当前模型空间或布局。";
+        else if (results.Count == 0)
+            report += "\n已找到三种锚点文字，尝试的组合未通过几何校验，请检查相对位置、比例和镜像设置。";
+        else
+            report += "\n取到字段的图签数：" + string.Join("，", definition.Fields.Keys.Select(key =>
+                $"{ThreePointFieldKeys.Display(key)} {results.Count(m => m.Values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v))}"));
+        if (limited) report += "\n已达到候选搜索或结果数量上限，可能还有未检查的图签。";
+        ThreePointScanLog.Write($"probe: matches={results.Count}, {report}");
         return results;
     }
 
@@ -633,35 +664,37 @@ public static class ThreePointTitleScanner
     /// 「直接识别清单里已有的图纸」时若还拿 DCS 范围去筛文字（文字是 WCS 坐标），
     /// 整框文字都会被筛掉，表现为所有图框一律跳过。所以优先用扫描阶段留存的 WCS 范围。
     /// </summary>
-    private static void FrameExtents(PlotJob job, out double minX, out double minY, out double maxX, out double maxY)
+    private static bool TryGetFrameBox(PlotJob job, out FrameBox box)
     {
         if (job.ScanExtentsCaptured)
         {
-            minX = job.ScanMinX;
-            minY = job.ScanMinY;
-            maxX = job.ScanMaxX;
-            maxY = job.ScanMaxY;
-            return;
+            box = new FrameBox(job.ScanMinX, job.ScanMinY, job.ScanMaxX, job.ScanMaxY);
         }
-
-        minX = job.MinX;
-        minY = job.MinY;
-        maxX = job.MaxX;
-        maxY = job.MaxY;
+        else if (!job.IsDcsWindow || job.IsPaperSpace)
+        {
+            box = new FrameBox(job.MinX, job.MinY, job.MaxX, job.MaxY);
+        }
+        else if (RectangleFrameScanner.TryCreateIdentityRectangle(job, out var rectangle))
+        {
+            // 兼容未保存扫描范围但仍有 WCS 四角点的旧任务。
+            box = new FrameBox(rectangle.MinX, rectangle.MinY, rectangle.MaxX, rectangle.MaxY);
+        }
+        else
+        {
+            box = default;
+            return false;
+        }
+        return box.MaxX > box.MinX && box.MaxY > box.MinY;
     }
 
     private static List<ThreePointTextSample> CollectFramePool(
-        IReadOnlyList<ThreePointTextSample> samples,
-        PlotJob job)
+        IReadOnlyList<ThreePointTextSample> samples, FrameBox box)
     {
-        FrameExtents(job, out var rawMinX, out var rawMinY, out var rawMaxX, out var rawMaxY);
-        var width = Math.Abs(rawMaxX - rawMinX);
-        var height = Math.Abs(rawMaxY - rawMinY);
-        var pad = Math.Max(1.0, Math.Max(width, height) * 0.02);
-        var minX = Math.Min(rawMinX, rawMaxX) - pad;
-        var maxX = Math.Max(rawMinX, rawMaxX) + pad;
-        var minY = Math.Min(rawMinY, rawMaxY) - pad;
-        var maxY = Math.Max(rawMinY, rawMaxY) + pad;
+        var pad = Math.Max(1.0, Math.Max(box.MaxX - box.MinX, box.MaxY - box.MinY) * 0.02);
+        var minX = box.MinX - pad;
+        var maxX = box.MaxX + pad;
+        var minY = box.MinY - pad;
+        var maxY = box.MaxY + pad;
 
         return samples.Where(x =>
             x.Point.X >= minX && x.Point.X <= maxX &&
@@ -673,10 +706,10 @@ public static class ThreePointTitleScanner
     {
         public FrameBox(double minX, double minY, double maxX, double maxY)
         {
-            MinX = minX;
-            MinY = minY;
-            MaxX = maxX;
-            MaxY = maxY;
+            MinX = Math.Min(minX, maxX);
+            MinY = Math.Min(minY, maxY);
+            MaxX = Math.Max(minX, maxX);
+            MaxY = Math.Max(minY, maxY);
         }
 
         public double MinX { get; }
@@ -701,12 +734,6 @@ public static class ThreePointTitleScanner
             var dy = point.Y < MinY ? MinY - point.Y : point.Y > MaxY ? point.Y - MaxY : 0;
             return Math.Sqrt(dx * dx + dy * dy);
         }
-    }
-
-    private static FrameBox BoxOf(PlotJob job)
-    {
-        FrameExtents(job, out var minX, out var minY, out var maxX, out var maxY);
-        return new FrameBox(Math.Min(minX, maxX), Math.Min(minY, maxY), Math.Max(minX, maxX), Math.Max(minY, maxY));
     }
 
     /// <summary>
@@ -756,96 +783,6 @@ public static class ThreePointTitleScanner
         {
             return key;
         }
-    }
-
-    private static bool TryMatchFrom(
-        ThreePointDefinition definition,
-        IReadOnlyList<ThreePointTextSample> pool,
-        ThreePointTextSample seed,
-        out Dictionary<string, string> values,
-        out double error,
-        out Point3d[] anchors)
-    {
-        values = new Dictionary<string, string>();
-        error = double.MaxValue;
-        anchors = Array.Empty<Point3d>();
-
-        if (definition.Anchors.Count != 3
-            || !string.Equals(seed.Text, ThreePointTextCollector.Normalize(definition.Anchors[0].Text), StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        var candidates = pool
-            .Where(x => x.CanAnchor
-                && string.Equals(x.Text, ThreePointTextCollector.Normalize(definition.Anchors[1].Text), StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var thirdCandidates = pool
-            .Where(x => x.CanAnchor
-                && string.Equals(x.Text, ThreePointTextCollector.Normalize(definition.Anchors[2].Text), StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        var bestError = double.MaxValue;
-        var bestValues = new Dictionary<string, string>();
-        var bestAnchors = Array.Empty<Point3d>();
-
-        // 同 MatchAnchors：给三重循环加组合上限，防止密集图纸把这里算到卡死。
-        var maxCombos = Math.Max(150, 8000000 / Math.Max(1, pool.Count * Math.Max(1, definition.Fields.Count)));
-        var combos = 0;
-        foreach (var second in candidates)
-        {
-            if (combos >= maxCombos)
-            {
-                break;
-            }
-
-            if (IsSame(seed, second))
-            {
-                continue;
-            }
-
-            foreach (var third in thirdCandidates)
-            {
-                if (combos++ >= maxCombos)
-                {
-                    break;
-                }
-
-                if (IsSame(seed, third) || IsSame(second, third))
-                {
-                    continue;
-                }
-
-                if (!TryBuild(definition, seed.Point, second.Point, third.Point, out var fit, out var currentError))
-                {
-                    continue;
-                }
-
-                // 三点定位成功：按该变换取字段，再用“能取到几个非空字段”做加权，
-                // 避免同一图框里多套重复文字时选中错误的一组。
-                var extracted = ExtractFields(definition, fit, pool);
-                var filled = extracted.Count(x => !string.IsNullOrWhiteSpace(x.Value));
-                var adjusted = currentError - filled * 0.002;
-                if (adjusted >= bestError)
-                {
-                    continue;
-                }
-
-                bestError = adjusted;
-                bestValues = extracted;
-                bestAnchors = new[] { seed.Point, second.Point, third.Point };
-            }
-        }
-
-        if (bestError == double.MaxValue)
-        {
-            return false;
-        }
-
-        values = bestValues;
-        error = bestError;
-        anchors = bestAnchors;
-        return true;
     }
 
     private static bool TryBuild(
