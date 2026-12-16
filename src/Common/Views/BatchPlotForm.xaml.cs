@@ -848,7 +848,7 @@ public sealed partial class BatchPlotForm : Window
 
     private void MoveCurrentJobToFirst()
     {
-        if (_settings.TitleBlockBatchSortMode == TitleBlockSortMode.Spatial)
+        if (HasPickOrder || _settings.TitleBlockBatchSortMode == TitleBlockSortMode.Spatial)
         {
             return;
         }
@@ -873,7 +873,7 @@ public sealed partial class BatchPlotForm : Window
         var enabled = _grid.CurrentItem is PlotJob;
         // 纯位置模式不允许任何手工优先级介入，菜单直接禁用，避免点击后看似成功但顺序不变。
         _moveToFirstItem.IsEnabled = enabled
-                                     && _settings.TitleBlockBatchSortMode != TitleBlockSortMode.Spatial;
+                                     && !HasPickOrder && _settings.TitleBlockBatchSortMode != TitleBlockSortMode.Spatial;
         _markNotPrintItem.IsEnabled = enabled;
         _deleteItem.IsEnabled = enabled;
         _changeStyleItem.IsEnabled = enabled && !IsDwgOutput;
@@ -1399,16 +1399,14 @@ public sealed partial class BatchPlotForm : Window
             job.SortPriority = 0;
         }
         _grid.Items.Refresh();
-        // 图号重排窗口中的方向同时作为下次默认值，并与其它位置排序入口保持一致。
-        _settings.SortOrderHorizontalFirst = dialog.HorizontalFirst;
-        AppSettingsStore.TrySave(_settings, out _);
+        // 图号重排只负责写入图号，不改变用户已选的打印方向。
         SortAndRefreshOutputPaths();
 
         // 反写 CAD 文件中的图号（批量：共享一次文档锁定/事务/图框库加载，逐张写在图多时会明显变慢）
         var updated = CadTextUpdater.UpdateDrawingNumbers(finalSorted, _currentDocument,
             failure => AppendLog("WARN", failure));
 
-        AppendLog("INFO", $"图号重排完成，{finalSorted.Count} 张图框按布局顺序、" + (_settings.SortOrderHorizontalFirst ? "从左到右、从上到下" : "从上到下、从左到右") + $"排序，已反写 CAD {updated} 处。");
+        AppendLog("INFO", $"图号重排完成，{finalSorted.Count} 张图框按布局顺序、" + (dialog.HorizontalFirst ? "从左到右、从上到下" : "从上到下、从左到右") + $"排序，已反写 CAD {updated} 处。");
     }
 
     private static void ApplyRenumbering(IReadOnlyList<PlotJob> sorted, string prefix, string suffix, int start, int digits = 0)
@@ -1504,6 +1502,9 @@ public sealed partial class BatchPlotForm : Window
     /// <summary>按当前图框块排序设置生成最终清单顺序。</summary>
     private List<PlotJob> SortTitleBlockJobs(IReadOnlyList<PlotJob> jobs)
     {
+        var picked = SpatialSorter.SortPicked(jobs, job => job);
+        if (picked != null) return picked;
+
         if (_settings.TitleBlockBatchSortMode == TitleBlockSortMode.Spatial)
         {
             // 位置模式与矩形批打完全一致：不夹带图号、图名或“移到第一个”的手工优先级。
@@ -1569,7 +1570,7 @@ public sealed partial class BatchPlotForm : Window
         {
             result.AddRange(SpatialSorter.SortByLayout(
                 sourceGroup.ToList(),
-                _settings.SortOrderHorizontalFirst));
+                _settings.PrintOrder));
         }
 
         return result;
@@ -1922,25 +1923,73 @@ public sealed partial class BatchPlotForm : Window
         }
     }
 
+    private bool HasPickOrder => _jobs.Count > 0 && _jobs[0].PickSequence > 0;
+
     private void ShowSortSettings()
     {
-        var dialog = new SortOrderDialog(
-            _settings.SortOrderHorizontalFirst,
-            showSortBasis: true,
-            sortMode: _settings.TitleBlockBatchSortMode);
+        var dialog = new SortOrderDialog(_settings.PrintOrder, _settings.TitleBlockBatchSortMode, HasPickOrder);
         if (CadDialog.ShowModal(dialog) != true) return;
+        if (dialog.PickRequested)
+        {
+            PickPrintOrder();
+            return;
+        }
 
+        foreach (var job in _jobs) job.PickSequence = 0;
         _settings.TitleBlockBatchSortMode = dialog.SortMode;
-        _settings.SortOrderHorizontalFirst = dialog.HorizontalFirst;
+        _settings.PrintOrder = dialog.Order;
         AppSettingsStore.TrySave(_settings, out _);
-
-        // 最终排序只能经过统一入口，否则位置预排会被随后的图号排序覆盖。
         SortAndRefreshOutputPaths();
-        var modeName = _settings.TitleBlockBatchSortMode == TitleBlockSortMode.Spatial
-            ? "按图纸位置"
-            : "按图号（同号同名按位置）";
-        var orderName = _settings.SortOrderHorizontalFirst ? "从左到右，从上到下" : "从上到下，从左到右";
-        AppendLog("INFO", $"已按\"{modeName}；{orderName}\"重排图框顺序。");
+        var modeName = dialog.SortMode == TitleBlockSortMode.Spatial ? "按图纸位置" : "按图号（同号同名按位置）";
+        AppendLog("INFO", $"已按{modeName}重排图框，位置顺序为 {dialog.Order}。");
+    }
+
+    private void PickPrintOrder()
+    {
+        if (CadApp.DocumentManager.MdiActiveDocument != _currentDocument)
+        {
+            MessageBox.Show("请先切回打开批量打印窗口时的图纸。", Title);
+            return;
+        }
+        var restoreOverlay = _sequenceOverlayFollowsCurrentJobs;
+        CadWindowFocus.HideForCadInput(this);
+        try
+        {
+            var library = TitleBlockLibraryStore.Load();
+            if (library.Blocks.Count == 0)
+            {
+                MessageBox.Show("图框库为空，请先新增图框。", Title);
+                return;
+            }
+
+            ClearSequenceOverlay();
+            var frames = TitleBlockScanner.Scan(_currentDocument, library,
+                TitleBlockScanScope.CurrentSpace, _settings.PaperMatchToleranceMm);
+            if (frames.Count == 0)
+            {
+                MessageBox.Show("当前空间未找到图框库中的图框块。", Title);
+                return;
+            }
+            var selected = FrameOrderPicker.Prompt(_currentDocument.Editor, frames, job => job);
+            if (selected == null) return;
+
+            TransformScannedJobsToDcs(selected);
+            _selectedDwgFiles.Clear();
+            _suppressSequenceOverlayFromMultiFile = false;
+            _highlightedJob = null;
+            SortAndRefreshOutputPaths(selected);
+            restoreOverlay = true;
+            AppendLog("INFO", $"已按点选顺序加入 {selected.Count} 张图框。");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("点选图框失败：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            CadWindowFocus.RestoreDialog(this);
+            if (restoreOverlay) ScheduleSequenceOverlayForCurrentJobs();
+        }
     }
 
     private void PickDirectorySettingFromCad(
@@ -2079,7 +2128,8 @@ public sealed partial class BatchPlotForm : Window
         _settings.LongPaperNameFormat = updated.LongPaperNameFormat;
         _settings.LongPaperSnapToleranceMm = updated.LongPaperSnapToleranceMm;
         _settings.TitleBlockBatchSortMode = updated.TitleBlockBatchSortMode;
-        _settings.SortOrderHorizontalFirst = updated.SortOrderHorizontalFirst;
+        _settings.PrintOrder = updated.PrintOrder;
+        _settings.RectangleBatchSortMode = updated.RectangleBatchSortMode;
         _settings.LastStyleSheet = updated.LastStyleSheet;
         _settings.PlotSignatureEnabled = updated.PlotSignatureEnabled;
         _settings.PlotStampEnabled = updated.PlotStampEnabled;
@@ -2972,7 +3022,8 @@ public sealed partial class BatchPlotForm : Window
             ? "DWG 拆图"
             : IsPdfOutput ? "PDF 使用 LA_pdf" : $"{SelectedOutputFormat} 单张输出";
         var outputHint = $"{formatHint}，保存到{GetOutputLocationDescription()}。";
-        _statusLabel.Text = $"共 {_jobs.Count} 张，已勾选 {selected} 张。{outputHint} 图框库: {TitleBlockLibraryStore.DefaultPath}";
+        var orderHint = HasPickOrder ? "按选择顺序  |  " : "";
+        _statusLabel.Text = $"{orderHint}共 {_jobs.Count} 张，已勾选 {selected} 张。{outputHint} 图框库: {TitleBlockLibraryStore.DefaultPath}";
     }
 
     // ===== [二开-B] 新增开始：主面板"按信息1分文件夹"开关事件 =====

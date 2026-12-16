@@ -191,8 +191,25 @@ public sealed class AppSettings
     public double PaperMarginMm { get; set; } = 1;
     /// <summary>图框块批量打印的主排序依据；通用型批量打印不读取此设置。</summary>
     public TitleBlockSortMode TitleBlockBatchSortMode { get; set; } = TitleBlockSortMode.DrawingNumber;
-    /// <summary>图框库批量打印空间排序方向：true=从左到右从上到下，false=从上到下从左到右。</summary>
+    // 保留旧版主轴配置。旧设置没有反向标志，仍按左→右、上→下排列。
     public bool SortOrderHorizontalFirst { get; set; }
+    public bool SortRightToLeft { get; set; }
+    public bool SortBottomToTop { get; set; }
+    // 旧版通用型在识别到图号后优先按图号。仅用户明确选择位置排序后覆盖此行为。
+    public TitleBlockSortMode? RectangleBatchSortMode { get; set; }
+
+    [JsonIgnore]
+    public SpatialOrder PrintOrder
+    {
+        get => new(SortOrderHorizontalFirst, SortRightToLeft, SortBottomToTop);
+        set
+        {
+            SortOrderHorizontalFirst = value.HorizontalFirst;
+            SortRightToLeft = value.RightToLeft;
+            SortBottomToTop = value.BottomToTop;
+        }
+    }
+
     /// <summary>加长图图名命名格式：分数（配置1）或小数（配置2）等。</summary>
     public LongPaperNameFormat LongPaperNameFormat { get; set; } = LongPaperNameFormat.Fraction;
     /// <summary>
@@ -371,6 +388,11 @@ public static class AppSettingsStore
     {
         // 旧版 Settings.json 不包含该字段时会得到枚举默认值 DrawingNumber；
         // 对异常整数再做一次兜底，避免损坏配置让排序行为不可预测。
+        if (settings.RectangleBatchSortMode.HasValue &&
+            !Enum.IsDefined(typeof(TitleBlockSortMode), settings.RectangleBatchSortMode.Value))
+        {
+            settings.RectangleBatchSortMode = null;
+        }
         if (!Enum.IsDefined(typeof(TitleBlockSortMode), settings.TitleBlockBatchSortMode))
         {
             settings.TitleBlockBatchSortMode = TitleBlockSortMode.DrawingNumber;

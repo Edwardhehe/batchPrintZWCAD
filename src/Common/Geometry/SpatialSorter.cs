@@ -4,17 +4,47 @@ using System.Linq;
 
 namespace ZwcadBatchPlot;
 
-/// <summary>
-/// 图纸空间排序工具 — 用锚点带状分组 + 矩形边沿重叠判断实现行列排序，
-/// 图框块和通用型批量打印共用同一算法，保证排序结果一致。
-/// </summary>
+/// <summary>主轴决定先排各行还是各列，两个方向分别控制 X 和 Y。</summary>
+public readonly struct SpatialOrder
+{
+    public SpatialOrder(bool horizontalFirst, bool rightToLeft = false, bool bottomToTop = false)
+    {
+        HorizontalFirst = horizontalFirst;
+        RightToLeft = rightToLeft;
+        BottomToTop = bottomToTop;
+    }
+
+    public bool HorizontalFirst { get; }
+    public bool RightToLeft { get; }
+    public bool BottomToTop { get; }
+    public string Horizontal => RightToLeft ? "右→左" : "左→右";
+    public string Vertical => BottomToTop ? "下→上" : "上→下";
+    public override string ToString() => HorizontalFirst
+        ? $"{Horizontal}、{Vertical}" : $"{Vertical}、{Horizontal}";
+}
+
+/// <summary>图框块和通用型批打共用的行列排序。</summary>
 public static class SpatialSorter
 {
+    /// <summary>点选清单优先保留原顺序。追加其他来源的图纸后，整批恢复自动排序。</summary>
+    public static List<T>? SortPicked<T>(IReadOnlyList<T> items, Func<T, PlotJob> jobOf)
+    {
+        if (!items.Any(item => jobOf(item).PickSequence > 0)) return null;
+        if (items.All(item => jobOf(item).PickSequence > 0))
+            return items.OrderBy(item => jobOf(item).PickSequence).ToList();
+
+        foreach (var item in items) jobOf(item).PickSequence = 0;
+        return null;
+    }
+
+    public static List<PlotJob> SortByLayout(IReadOnlyList<PlotJob> jobs, bool horizontalFirst)
+        => SortByLayout(jobs, new SpatialOrder(horizontalFirst));
+
     /// <summary>
     /// 按 CAD 布局 TabOrder 分组后做纯位置排序。布局之间不比较坐标，布局内部调用统一的
     /// <see cref="Sort"/> 行列算法；图框块与矩形框批打共同使用，保证多布局顺序也一致。
     /// </summary>
-    public static List<PlotJob> SortByLayout(IReadOnlyList<PlotJob> jobs, bool horizontalFirst)
+    public static List<PlotJob> SortByLayout(IReadOnlyList<PlotJob> jobs, SpatialOrder order)
     {
         var result = new List<PlotJob>(jobs.Count);
         var layoutGroups = jobs
@@ -30,16 +60,17 @@ public static class SpatialSorter
         {
             result.AddRange(Sort(
                 layoutGroup.Select(item => item.Job).ToList(),
-                horizontalFirst));
+                order));
         }
 
         return result;
     }
 
-    /// <summary>按空间位置排序，支持"从上到下、从左到右"和"从左到右、从上到下"两种方向。</summary>
-    /// <param name="jobs">待排序的图纸任务列表</param>
-    /// <param name="horizontalFirst">true=从左到右、从上到下；false=从上到下、从左到右</param>
+    // 图号重排仍使用原有的两种方向。
     public static List<PlotJob> Sort(IReadOnlyList<PlotJob> jobs, bool horizontalFirst)
+        => Sort(jobs, new SpatialOrder(horizontalFirst));
+
+    public static List<PlotJob> Sort(IReadOnlyList<PlotJob> jobs, SpatialOrder order)
     {
         if (jobs.Count <= 1)
         {
@@ -54,40 +85,24 @@ public static class SpatialSorter
         // 每次从阅读方向最前端选一个锚点，只把与“锚点本身”重叠的图框收入当前行/列。
         // 禁止使用并查集的传递闭包：较高的大图框可能同时碰到上下两行，A~B、B~C 的
         // 传递关系会把本来分开的 A、C 错并为一行，正是混合 A1/A3 图框顺序跳动的根因。
+        double LeadingX(PlotJob job) => order.RightToLeft ? -MaxX(job) : MinX(job);
+        double LeadingY(PlotJob job) => order.BottomToTop ? MinY(job) : -MaxY(job);
+        double X(PlotJob job) => order.RightToLeft ? -CenterX(job) : CenterX(job);
+        double Y(PlotJob job) => order.BottomToTop ? CenterY(job) : -CenterY(job);
+        var columns = order.HorizontalFirst;
         while (remaining.Count > 0)
         {
-            SortItem anchor;
-            List<SortItem> band;
-            if (horizontalFirst)
-            {
-                // 从左到右选列；同列内从上到下。
-                anchor = remaining
-                    .OrderBy(item => MinX(item.Job))
-                    .ThenByDescending(item => MaxY(item.Job))
-                    .ThenBy(item => item.OriginalIndex)
-                    .First();
-                band = remaining
-                    .Where(item => SharesBandWithAnchor(anchor.Job, item.Job, horizontalFirst: true))
-                    .OrderByDescending(item => CenterY(item.Job))
-                    .ThenBy(item => CenterX(item.Job))
-                    .ThenBy(item => item.OriginalIndex)
-                    .ToList();
-            }
-            else
-            {
-                // 从上到下选行；同行内从左到右。
-                anchor = remaining
-                    .OrderByDescending(item => MaxY(item.Job))
-                    .ThenBy(item => MinX(item.Job))
-                    .ThenBy(item => item.OriginalIndex)
-                    .First();
-                band = remaining
-                    .Where(item => SharesBandWithAnchor(anchor.Job, item.Job, horizontalFirst: false))
-                    .OrderBy(item => CenterX(item.Job))
-                    .ThenByDescending(item => CenterY(item.Job))
-                    .ThenBy(item => item.OriginalIndex)
-                    .ToList();
-            }
+            var anchor = remaining
+                .OrderBy(i => columns ? LeadingX(i.Job) : LeadingY(i.Job))
+                .ThenBy(i => columns ? LeadingY(i.Job) : LeadingX(i.Job))
+                .ThenBy(i => i.OriginalIndex)
+                .First();
+            var band = remaining
+                .Where(i => SharesBandWithAnchor(anchor.Job, i.Job, columns))
+                .OrderBy(i => columns ? Y(i.Job) : X(i.Job))
+                .ThenBy(i => columns ? X(i.Job) : Y(i.Job))
+                .ThenBy(i => i.OriginalIndex)
+                .ToList();
 
             result.AddRange(band.Select(item => item.Job));
             var selectedIndices = new HashSet<int>(band.Select(item => item.OriginalIndex));

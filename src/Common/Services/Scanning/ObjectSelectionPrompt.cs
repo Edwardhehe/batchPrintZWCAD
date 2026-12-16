@@ -97,6 +97,15 @@ internal static class ObjectSelectionPrompt
         }
     }
 
+    // 逐点选择时每次都独立调用 GetPoint，右键始终等同于回车。
+    internal static PromptPointResult GetPointWithRightClick(Editor editor, PromptPointOptions options)
+    {
+        using var interceptor = new RightClickMenuInterceptor(null);
+        Application.AddMessageFilter(interceptor);
+        try { return editor.GetPoint(options); }
+        finally { Application.RemoveMessageFilter(interceptor); }
+    }
+
     /// <summary>向系统输入队列注入按键（ESC 结束提示并放弃，ENTER 结束提示并确认选择）。</summary>
     private static class KeyInjection
     {
@@ -126,7 +135,7 @@ internal static class ObjectSelectionPrompt
     /// </summary>
     private sealed class RightClickMenuInterceptor : IMessageFilter, IDisposable
     {
-        private readonly ScopeContextMenu _menu;
+        private readonly ScopeContextMenu? _menu;
         private bool _rButtonDown;
 
         /// <summary>提示期间发生过左键拾取（点选或框选的第一个角点）。</summary>
@@ -135,11 +144,11 @@ internal static class ObjectSelectionPrompt
         /// <summary>已通过右键请求“确认选择”（注入回车）。</summary>
         internal bool ConfirmRequested { get; private set; }
 
-        public RightClickMenuInterceptor(ScopeContextMenu menu) => _menu = menu;
+        public RightClickMenuInterceptor(ScopeContextMenu? menu) => _menu = menu;
 
         public bool PreFilterMessage(ref Message m)
         {
-            if (_menu.IsMenuVisible)
+            if (_menu?.IsMenuVisible == true)
             {
                 return false;
             }
@@ -157,7 +166,7 @@ internal static class ObjectSelectionPrompt
                     return true;
                 case WM_RBUTTONUP when _rButtonDown:
                     _rButtonDown = false;
-                    if (PickActivity)
+                    if (_menu == null || PickActivity)
                     {
                         ConfirmRequested = true;
                         KeyInjection.PressEnter();
