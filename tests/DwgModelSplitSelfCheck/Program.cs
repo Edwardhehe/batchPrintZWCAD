@@ -93,12 +93,33 @@ internal static class Program
                    && Math.Abs(fit.Height - 160 * 1.05) < 1e-9;
         });
 
+        Check("偏移 UCS 远离世界原点，容许角点舍入误差", () =>
+            FrameAlignment.Matches(new[] { 1e8, 1e8 + 420, 1e8 + 420, 1e8 + 1e-7 },
+                new[] { -1e7, -1e7, -1e7 + 297, -1e7 + 297 }, 1e8, -1e7, 1e8 + 420, -1e7 + 297));
+        Check("镜像图框逆序仍能匹配四角", () =>
+            FrameAlignment.Matches(new[] { 0d, 0, 420, 420 }, new[] { 0d, 297, 297, 0 }, 0, 0, 420, 297));
+        Check("源图 UCS 与图框相差 45 度时拒绝外接框", () =>
+            !FrameAlignment.Matches(new[] { 0d, 2, 3, 1 }, new[] { 1d, 3, 2, 0 }, 0, 0, 3, 3));
+        Check("重复角点不能构成图框", () =>
+            !FrameAlignment.Matches(new[] { 0d, 1, 1, 0 }, new[] { 0d, 0, 1, 0 }, 0, 0, 1, 1));
+
         var repoRoot = FindRepoRoot();
         Check("能定位仓库根目录", () => repoRoot != null);
         if (repoRoot != null)
         {
             var splitter = File.ReadAllText(
                 Path.Combine(repoRoot, "src", "Common", "Services", "Plotting", "DwgSplit", "DwgModelSplitter.cs"));
+
+            Check("建块、裁剪和保存共享工作库恢复保护", () =>
+            {
+                var switchAt = splitter.IndexOf("WorkingDatabase = newDb;", StringComparison.Ordinal);
+                var buildAt = splitter.IndexOf("BuildClippedBlockDatabase(", StringComparison.Ordinal);
+                var saveAt = splitter.IndexOf("newDb.SaveAs(", StringComparison.Ordinal);
+                var restoreAt = splitter.IndexOf("WorkingDatabase = oldWorkingDatabase;", StringComparison.Ordinal);
+                return switchAt > 0 && buildAt > switchAt && saveAt > buildAt && restoreAt > saveAt
+                    && splitter.LastIndexOf("try", saveAt, StringComparison.Ordinal) < switchAt
+                    && splitter.IndexOf("finally", saveAt, StringComparison.Ordinal) < restoreAt;
+            });
 
             Check("拆图把裁剪点变到块坐标系", () =>
                 splitter.Contains("BlockTransform.Inverse()")

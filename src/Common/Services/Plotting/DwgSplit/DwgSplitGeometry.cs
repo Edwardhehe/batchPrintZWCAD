@@ -104,44 +104,7 @@ internal static class DwgSplitGeometry
     /// <param name="job">拆图任务。</param>
     /// <returns>世界坐标下依次连接的四个角点。</returns>
     internal static Point3d[] BuildKeepPolygon(PlotJob job)
-    {
-        if (!job.IsPaperSpace && job.UsesUserCoordinateSystem)
-        {
-            var ucsToWorld = CadSelectionWindow.GetJobUcsToWorld(job);
-            return new[]
-            {
-                new Point3d(job.UcsMinX, job.UcsMinY, 0),
-                new Point3d(job.UcsMaxX, job.UcsMinY, 0),
-                new Point3d(job.UcsMaxX, job.UcsMaxY, 0),
-                new Point3d(job.UcsMinX, job.UcsMaxY, 0)
-            }
-            .Select(point => point.TransformBy(ucsToWorld))
-            .ToArray();
-        }
-
-        if (job.CornerPoints is { Length: >= 8 } points)
-        {
-            return new[]
-            {
-                new Point3d(points[0], points[1], 0),
-                new Point3d(points[2], points[3], 0),
-                new Point3d(points[4], points[5], 0),
-                new Point3d(points[6], points[7], 0)
-            };
-        }
-
-        var minX = Math.Min(job.MinX, job.MaxX);
-        var minY = Math.Min(job.MinY, job.MaxY);
-        var maxX = Math.Max(job.MinX, job.MaxX);
-        var maxY = Math.Max(job.MinY, job.MaxY);
-        return new[]
-        {
-            new Point3d(minX, minY, 0),
-            new Point3d(maxX, minY, 0),
-            new Point3d(maxX, maxY, 0),
-            new Point3d(minX, maxY, 0)
-        };
-    }
+        => CadSelectionWindow.GetJobWorldCorners(job);
 
     /// <summary>点是否落在拆图保留多边形内（含边）。</summary>
     internal static bool IsPointInsideKeepPolygon(Point3d point, Point3d[] polygon)

@@ -43,8 +43,8 @@ internal static class DwgModelSplitter
     {
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-        // 多文件侧载常无 UCS 元数据；与出图路径一致，先按四角反推朝向再算保留区。
-        CadSelectionWindow.EnsureModelFrameOrientation(job);
+        // 与打印共用源库坐标系和图框方向，先确定范围再筛选实体。
+        CadSelectionWindow.ResolveModelFrame(job, sourceDatabase);
 
         var oldWorkingDatabase = HostApplicationServices.WorkingDatabase;
         try
@@ -73,15 +73,12 @@ internal static class DwgModelSplitter
 
             using (var newDb = new Database(true, true))
             {
-                // 建块、写过滤器和视口都针对新库；WorkingDatabase 必须指向目标库。
-                HostApplicationServices.WorkingDatabase = newDb;
-                BuildClippedBlockDatabase(sourceDatabase, newDb, keepIds, clipCorners);
-                FitModelViewToTitleBlock(newDb, clipCorners);
-
-                // SaveAs 期间可临时切到 newDb；但必须在 using 释放 newDb 之前恢复 WorkingDatabase，
-                // 否则会出现 WorkingDatabase 指向已 Dispose 对象的窗口。
                 try
                 {
+                    HostApplicationServices.WorkingDatabase = newDb;
+                    BuildClippedBlockDatabase(sourceDatabase, newDb, keepIds, clipCorners);
+                    FitModelViewToTitleBlock(newDb, clipCorners);
+
                     // 保存版本按设置；所选档位本机不支持时 Resolve 已退回 Current。
                     newDb.SaveAs(outputPath, saveVersion);
                 }
@@ -293,9 +290,9 @@ internal static class DwgModelSplitter
 
             tr.Commit();
         }
-        catch
+        catch (Exception ex)
         {
-            // 视图只影响打开时的观察位置，拆图内容已经写好。
+            BatchPlotLogger.AddPending("WARN", "拆图已建块，模型视口居中失败：" + ex.Message);
         }
     }
 

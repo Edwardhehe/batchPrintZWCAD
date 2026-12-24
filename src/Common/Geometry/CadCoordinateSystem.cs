@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 #if AUTOCAD
+using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 #else
+using ZwSoft.ZwCAD.DatabaseServices;
 using ZwSoft.ZwCAD.EditorInput;
 using ZwSoft.ZwCAD.Geometry;
 #endif
@@ -42,6 +44,29 @@ public static class CadCoordinateSystem
             UcsToWorld = ucsToWorld,
             WorldToUcs = ucsToWorld.Inverse()
         };
+    }
+
+    // 侧载 DWG 没有 Editor。只读取源库的模型 UCS，不借用当前活动图纸。
+    internal static CadSelectionWindow? ReadModelContext(Database db)
+    {
+        try
+        {
+            var x = db.Ucsxdir.GetNormal();
+            var y = db.Ucsydir.GetNormal();
+            var z = x.CrossProduct(y).GetNormal();
+            if ((z - Vector3d.ZAxis).Length > 1e-8)
+                return null;
+
+            var matrix = Matrix3d.AlignCoordinateSystem(
+                Point3d.Origin, Vector3d.XAxis, Vector3d.YAxis, Vector3d.ZAxis,
+                db.Ucsorg, x, y, z);
+            return new CadSelectionWindow { UcsToWorld = matrix, WorldToUcs = matrix.Inverse() };
+        }
+        catch (Exception)
+        {
+            // 部分侧库没有有效的模型视口，改用实际四角推算方向。
+            return null;
+        }
     }
 
     private static Matrix3d GetUcsToWorld(Editor editor)
@@ -99,6 +124,31 @@ public sealed class CadSelectionWindow
             new Point3d(worldPoints[4], worldPoints[5], 0),
             new Point3d(worldPoints[6], worldPoints[7], 0)
         });
+    }
+
+    // UCS 与图框不平行时，取 UCS 包围盒会把邻框内容也带进打印窗口。
+    internal LocalRectangle? GetAlignedFrameBounds(Point3d[] corners)
+    {
+        if (IsWorldCoordinateSystem || corners.Length != 4)
+            return null;
+
+        var points = corners.Select(p => p.TransformBy(WorldToUcs)).ToArray();
+        var bounds = LocalRectangle.FromPoints(points.Min(p => p.X), points.Min(p => p.Y),
+            points.Max(p => p.X), points.Max(p => p.Y));
+        return FrameAlignment.Matches(points.Select(p => p.X).ToArray(), points.Select(p => p.Y).ToArray(),
+            bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY) ? bounds : null;
+    }
+
+    internal static void ResolveModelFrame(PlotJob job, Database db)
+    {
+        EnsureModelFrameOrientation(job);
+        if (job.IsPaperSpace || job.IsDcsWindow || job.UsesUserCoordinateSystem)
+            return;
+
+        var context = CadCoordinateSystem.ReadModelContext(db);
+        if (context == null) return;
+        var bounds = context.GetAlignedFrameBounds(GetJobWorldCorners(job));
+        if (bounds != null) context.ApplyToJob(job, bounds);
     }
 
     public bool IntersectsWorldPoints(IEnumerable<Point3d> worldPoints)
@@ -170,7 +220,7 @@ public sealed class CadSelectionWindow
         var yAxis = yVec.GetNormal();
         // 图框局部 X 与世界 X 轴近似平行（0°/180°）时无需扭转视图，避免无意义地改写任务坐标系。
         // 注意不能用 Min(|x|,|y|)：局部 X 指向世界 ±Y（恰好 90°/270°）时 |x| 也为 0，会被误判为已对齐。
-        if (Math.Abs(xAxis.Y) < 1e-4)
+        if (Math.Abs(xAxis.Y) < 1e-10)
         {
             return;
         }
@@ -179,7 +229,7 @@ public sealed class CadSelectionWindow
         if (xAxis.CrossProduct(yAxis).Z < 0)
         {
             yAxis = -yAxis;
-            yVec = -yVec;
+            c0 = c3; // 镜像后从另一端起算，避免向框外平移一个框高。
         }
 
         job.UsesUserCoordinateSystem = true;
@@ -262,9 +312,10 @@ public sealed class CadSelectionWindow
         return !(double.IsNaN(value) || double.IsInfinity(value));
     }
 
+    /// <summary>按边界绕序返回四角，打印投影和 XClip 共用，不能按列交叉连接。</summary>
     public static Point3d[] GetJobWorldCorners(PlotJob job)
     {
-        if (!job.UsesUserCoordinateSystem)
+        if (job.IsPaperSpace || !job.UsesUserCoordinateSystem)
         {
             if (job.CornerPoints is { Length: >= 8 } points)
             {
@@ -291,9 +342,9 @@ public sealed class CadSelectionWindow
         return new[]
         {
             new Point3d(rectangle.MinX, rectangle.MinY, 0),
-            new Point3d(rectangle.MinX, rectangle.MaxY, 0),
             new Point3d(rectangle.MaxX, rectangle.MinY, 0),
-            new Point3d(rectangle.MaxX, rectangle.MaxY, 0)
+            new Point3d(rectangle.MaxX, rectangle.MaxY, 0),
+            new Point3d(rectangle.MinX, rectangle.MaxY, 0)
         };
     }
 }

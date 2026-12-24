@@ -800,11 +800,10 @@ public static class RectangleFrameScanner
                     $"正在筛选纸张与空框（{layoutName}）…",
                     i + 1,
                     spaceData.Count);
-                // 外图无 Editor：模型空间保持 WCS；打印路径后续按 SourceFile 打开处理。
                 var results = FilterAndPackageRectangles(
                     db,
                     rectangles,
-                    coordinateContext: null,
+                    coordinateContext: isPaperSpace ? null : CadCoordinateSystem.ReadModelContext(db),
                     ownerId,
                     sourceFile,
                     layoutName,
@@ -1033,7 +1032,7 @@ public static class RectangleFrameScanner
             var coordinateBounds = !isPaperSpace
                                    && coordinateContext != null
                                    && !coordinateContext.IsWorldCoordinateSystem
-                ? coordinateContext.TransformWorldPointsToBounds(GetWorldPoints(rectangle))
+                ? coordinateContext.GetAlignedFrameBounds(GetWorldPoints(rectangle))
                 : null;
             var width = coordinateBounds != null
                 ? coordinateBounds.MaxX - coordinateBounds.MinX
