@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>$(RepoRoot)bin-test\</OutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 只编译无 CAD 依赖的拆图数值约定，本机无需 ZWCAD/AutoCAD 即可跑。 -->
+    <Compile Include="..\..\src\Common\Services\Plotting\DwgSplit\DwgModelSplitLayout.cs" />
+    <Compile Include="../../src/Common/Geometry/FrameAlignment.cs" />
+  </ItemGroup>
+</Project>

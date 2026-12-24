@@ -154,7 +154,7 @@ public static class TitleBlockScanner
                 scope,
                 currentSpaceName,
                 effectivePaperToleranceMm,
-                modelCoordinateContext,
+                modelCoordinateContext ?? CadCoordinateSystem.ReadModelContext(db),
                 allowedLayoutNames);
         }
         finally
@@ -502,7 +502,8 @@ public static class TitleBlockScanner
         // 不取包围盒，和矩形框扫描的 CornerPoints 同理：4 角 × WCS→DCS 只取一次包围盒
         var wcsCorners = ComputeWcsCorners(coordinateMode, referenceFrame, effectiveBlockTransform);
         var coordinateBounds = layout.ModelType && modelCoordinateContext != null
-            ? modelCoordinateContext.TransformWorldPointsToBounds(wcsCorners)
+            ? modelCoordinateContext.GetAlignedFrameBounds(Enumerable.Range(0, 4)
+                .Select(i => new Point3d(wcsCorners[2 * i], wcsCorners[2 * i + 1], 0)).ToArray())
             : null;
         var width = coordinateBounds != null && !modelCoordinateContext!.IsWorldCoordinateSystem
             ? coordinateBounds.MaxX - coordinateBounds.MinX
