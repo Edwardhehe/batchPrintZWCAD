@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>$(RepoRoot)bin-test\</OutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 只编译无 CAD 依赖的扫描几何与纸张匹配逻辑，本机无需 ZWCAD/AutoCAD 即可跑。 -->
+    <Compile Include="..\..\src\Common\Geometry\FrameAlignment.cs" />
+    <Compile Include="..\..\src\Common\Geometry\RegionTextHitTest.cs" />
+    <Compile Include="..\..\src\Common\Geometry\SpatialSorter.cs" />
+    <Compile Include="..\..\src\Common\Utilities\BindBlockName.cs" />
+    <Compile Include="..\..\src\Common\Services\Paper\PaperSizeDetector.cs" />
+    <Compile Include="..\..\src\Common\Services\Scanning\TitleBlockCornerModeGrouper.cs" />
+  </ItemGroup>
+</Project>
